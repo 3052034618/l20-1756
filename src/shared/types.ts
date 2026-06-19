@@ -62,13 +62,38 @@ export interface CompensationRecord {
   id: string;
   orderId?: string;
   userId: string;
+  userName?: string;
   type: 'chapter_reissue' | 'coin_refund' | 'dispute';
   amount?: number;
   chapterIds?: string[];
+  bookId?: string;
+  bookTitle?: string;
+  chapterTitles?: string[];
   remark: string;
   operator: string;
   createTime: string;
   feedbackTemplate: string;
+}
+
+export interface WorkOrder {
+  id: string;
+  type: 'cant_read' | 'child_mispurchase' | 'wrong_price' | 'other';
+  status: 'pending' | 'processing' | 'resolved' | 'closed';
+  priority: 'low' | 'medium' | 'high';
+  userId: string;
+  userName?: string;
+  orderId?: string;
+  bookId?: string;
+  bookTitle?: string;
+  chapterNo?: number;
+  chapterTitle?: string;
+  description: string;
+  handler?: string;
+  createTime: string;
+  updateTime?: string;
+  resolveTime?: string;
+  feedbackTemplate?: string;
+  compensationIds?: string[];
 }
 
 export interface SearchResult {
@@ -76,4 +101,9 @@ export interface SearchResult {
   recentOrders: Order[];
   unlockRecords: UnlockRecord[];
   readingProgress: ReadingProgress[];
+}
+
+export interface OrderSearchResult {
+  user: User;
+  order: Order;
 }

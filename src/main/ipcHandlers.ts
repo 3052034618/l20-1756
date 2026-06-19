@@ -1,4 +1,6 @@
-import { IpcMain } from 'electron';
+import { IpcMain, dialog, BrowserWindow } from 'electron';
+import * as fs from 'fs';
+import * as path from 'path';
 import type {
   User,
   Book,
@@ -7,6 +9,8 @@ import type {
   UnlockRecord,
   ReadingProgress,
   CompensationRecord,
+  WorkOrder,
+  OrderSearchResult,
 } from '../shared/types';
 import {
   mockUsers,
@@ -16,6 +20,7 @@ import {
   mockUnlockRecords,
   mockReadingProgress,
   mockCompensationRecords,
+  mockWorkOrders,
 } from './mockData';
 
 function generateId(prefix: string): string {
@@ -39,6 +44,14 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         u.id.toLowerCase() === kw
     );
     return user || null;
+  });
+
+  ipcMain.handle('search-order', (_event, orderId: string): OrderSearchResult | null => {
+    const order = mockOrders.find((o) => o.id === orderId.trim());
+    if (!order) return null;
+    const user = mockUsers.find((u) => u.id === order.userId);
+    if (!user) return null;
+    return { user, order };
   });
 
   ipcMain.handle('get-user-orders', (_event, userId: string): Order[] => {
@@ -80,6 +93,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
       }
     ): { success: boolean; record: CompensationRecord; message: string } => {
       const book = mockBooks.find((b) => b.id === params.bookId);
+      const user = mockUsers.find((u) => u.id === params.userId);
       const chapters = mockChapters.filter((c) => params.chapterIds.includes(c.id));
       const chapterNos = chapters.map((c) => c.chapterNo).sort((a, b) => a - b);
 
@@ -101,8 +115,12 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
       const record: CompensationRecord = {
         id: generateId('cmp'),
         userId: params.userId,
+        userName: user?.nickname,
         type: 'chapter_reissue',
         chapterIds: params.chapterIds,
+        bookId: params.bookId,
+        bookTitle: book?.title,
+        chapterTitles: chapters.map((c) => c.title),
         remark: `补发《${book?.title || ''}》第 ${chapterNos.join(',')} 章`,
         operator: params.operator,
         createTime: getCurrentTime(),
@@ -111,11 +129,6 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         )} 章的阅读权限，请您退出账号重新登录或刷新页面后查看。如仍有问题请随时联系我们，感谢您的支持！`,
       };
       mockCompensationRecords.push(record);
-
-      const user = mockUsers.find((u) => u.id === params.userId);
-      if (user) {
-        // update mock
-      }
 
       return {
         success: true,
@@ -142,8 +155,9 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         user.coinBalance += params.amount;
       }
 
+      let order: Order | undefined;
       if (params.orderId) {
-        const order = mockOrders.find((o) => o.id === params.orderId);
+        order = mockOrders.find((o) => o.id === params.orderId);
         if (order) {
           order.payStatus = 'refunded';
         }
@@ -153,8 +167,11 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         id: generateId('cmp'),
         orderId: params.orderId,
         userId: params.userId,
+        userName: user?.nickname,
         type: 'coin_refund',
         amount: params.amount,
+        bookId: order?.bookId,
+        bookTitle: order?.bookTitle,
         remark: params.remark || '退书币处理',
         operator: params.operator,
         createTime: getCurrentTime(),
@@ -181,11 +198,20 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         operator: string;
       }
     ): { success: boolean; record: CompensationRecord; message: string } => {
+      const user = mockUsers.find((u) => u.id === params.userId);
+      let order: Order | undefined;
+      if (params.orderId) {
+        order = mockOrders.find((o) => o.id === params.orderId);
+      }
+
       const record: CompensationRecord = {
         id: generateId('cmp'),
         orderId: params.orderId,
         userId: params.userId,
+        userName: user?.nickname,
         type: 'dispute',
+        bookId: order?.bookId,
+        bookTitle: order?.bookTitle,
         remark: params.remark,
         operator: params.operator,
         createTime: getCurrentTime(),
@@ -209,6 +235,144 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
       return mockCompensationRecords
         .filter((r) => r.userId === userId)
         .sort((a, b) => (a.createTime < b.createTime ? 1 : -1));
+    }
+  );
+
+  ipcMain.handle(
+    'get-all-compensation-records',
+    (
+      _event,
+      filters?: { userId?: string; startTime?: string; endTime?: string; type?: string }
+    ): CompensationRecord[] => {
+      let records = [...mockCompensationRecords].sort((a, b) =>
+        a.createTime < b.createTime ? 1 : -1
+      );
+      if (filters?.userId) {
+        records = records.filter((r) => r.userId === filters.userId);
+      }
+      if (filters?.startTime) {
+        records = records.filter((r) => r.createTime >= filters.startTime!);
+      }
+      if (filters?.endTime) {
+        records = records.filter((r) => r.createTime <= filters.endTime!);
+      }
+      if (filters?.type) {
+        records = records.filter((r) => r.type === filters.type);
+      }
+      return records;
+    }
+  );
+
+  ipcMain.handle('export-compensation-csv', (_event, records: CompensationRecord[]): string => {
+    const header = '处理单号,关联订单,用户ID,用户昵称,类型,作品,章节,金额(书币),备注,操作员,处理时间,处理结果\n';
+    const typeMap: Record<string, string> = {
+      chapter_reissue: '补发章节',
+      coin_refund: '退回书币',
+      dispute: '争议登记',
+    };
+    const rows = records.map((r) => {
+      const chapterInfo = r.chapterTitles?.join('、') || '-';
+      const amount = r.amount ?? '-';
+      return [
+        r.id,
+        r.orderId || '-',
+        r.userId,
+        r.userName || '-',
+        typeMap[r.type] || r.type,
+        r.bookTitle || '-',
+        chapterInfo,
+        amount,
+        `"${(r.remark || '').replace(/"/g, '""')}"`,
+        r.operator,
+        r.createTime,
+        '已完成',
+      ].join(',');
+    }).join('\n');
+    return header + rows;
+  });
+
+  ipcMain.handle(
+    'create-work-order',
+    (
+      _event,
+      params: {
+        type: WorkOrder['type'];
+        priority: WorkOrder['priority'];
+        userId: string;
+        orderId?: string;
+        bookId?: string;
+        chapterNo?: number;
+        description: string;
+        handler?: string;
+      }
+    ): WorkOrder => {
+      const user = mockUsers.find((u) => u.id === params.userId);
+      const order = params.orderId ? mockOrders.find((o) => o.id === params.orderId) : undefined;
+      const book = params.bookId ? mockBooks.find((b) => b.id === params.bookId) : undefined;
+      const now = getCurrentTime();
+
+      const wo: WorkOrder = {
+        id: generateId('wo'),
+        type: params.type,
+        status: 'pending',
+        priority: params.priority,
+        userId: params.userId,
+        userName: user?.nickname,
+        orderId: params.orderId,
+        bookId: params.bookId,
+        bookTitle: book?.title || order?.bookTitle,
+        chapterNo: params.chapterNo || order?.chapterNo,
+        chapterTitle: order?.chapterTitle,
+        description: params.description,
+        handler: params.handler,
+        createTime: now,
+        updateTime: now,
+      };
+      mockWorkOrders.push(wo);
+      return wo;
+    }
+  );
+
+  ipcMain.handle('get-work-orders', (_event, filters?: { status?: string; type?: string; userId?: string }): WorkOrder[] => {
+    let result = [...mockWorkOrders].sort((a, b) =>
+      a.createTime < b.createTime ? 1 : -1
+    );
+    if (filters?.status) {
+      result = result.filter((w) => w.status === filters.status);
+    }
+    if (filters?.type) {
+      result = result.filter((w) => w.type === filters.type);
+    }
+    if (filters?.userId) {
+      result = result.filter((w) => w.userId === filters.userId);
+    }
+    return result;
+  });
+
+  ipcMain.handle(
+    'update-work-order',
+    (
+      _event,
+      params: {
+        id: string;
+        status?: WorkOrder['status'];
+        handler?: string;
+        feedbackTemplate?: string;
+        compensationIds?: string[];
+      }
+    ): WorkOrder | null => {
+      const wo = mockWorkOrders.find((w) => w.id === params.id);
+      if (!wo) return null;
+      const now = getCurrentTime();
+      if (params.status) wo.status = params.status;
+      if (params.handler) wo.handler = params.handler;
+      if (params.feedbackTemplate) wo.feedbackTemplate = params.feedbackTemplate;
+      if (params.compensationIds) wo.compensationIds = params.compensationIds;
+      wo.updateTime = now;
+      if (params.status === 'resolved' || params.status === 'closed') {
+        wo.resolveTime = now;
+      }
+      return wo;
     }
   );
 }

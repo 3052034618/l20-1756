@@ -7,10 +7,13 @@ import type {
   UnlockRecord,
   ReadingProgress,
   CompensationRecord,
+  WorkOrder,
+  OrderSearchResult,
 } from '../shared/types';
 
 export interface Api {
   searchUser: (keyword: string) => Promise<User | null>;
+  searchOrder: (orderId: string) => Promise<OrderSearchResult | null>;
   getUserOrders: (userId: string) => Promise<Order[]>;
   getBooks: () => Promise<Book[]>;
   getBookChapters: (bookId: string) => Promise<Chapter[]>;
@@ -36,10 +39,40 @@ export interface Api {
     operator: string;
   }) => Promise<{ success: boolean; record: CompensationRecord; message: string }>;
   getCompensationHistory: (userId: string) => Promise<CompensationRecord[]>;
+  getAllCompensationRecords: (filters?: {
+    userId?: string;
+    startTime?: string;
+    endTime?: string;
+    type?: string;
+  }) => Promise<CompensationRecord[]>;
+  exportCompensationCsv: (records: CompensationRecord[]) => Promise<string>;
+  createWorkOrder: (params: {
+    type: WorkOrder['type'];
+    priority: WorkOrder['priority'];
+    userId: string;
+    orderId?: string;
+    bookId?: string;
+    chapterNo?: number;
+    description: string;
+    handler?: string;
+  }) => Promise<WorkOrder>;
+  getWorkOrders: (filters?: {
+    status?: string;
+    type?: string;
+    userId?: string;
+  }) => Promise<WorkOrder[]>;
+  updateWorkOrder: (params: {
+    id: string;
+    status?: WorkOrder['status'];
+    handler?: string;
+    feedbackTemplate?: string;
+    compensationIds?: string[];
+  }) => Promise<WorkOrder | null>;
 }
 
 const api: Api = {
   searchUser: (keyword) => ipcRenderer.invoke('search-user', keyword),
+  searchOrder: (orderId) => ipcRenderer.invoke('search-order', orderId),
   getUserOrders: (userId) => ipcRenderer.invoke('get-user-orders', userId),
   getBooks: () => ipcRenderer.invoke('get-books'),
   getBookChapters: (bookId) => ipcRenderer.invoke('get-book-chapters', bookId),
@@ -49,6 +82,11 @@ const api: Api = {
   refundCoins: (params) => ipcRenderer.invoke('refund-coins', params),
   registerDispute: (params) => ipcRenderer.invoke('register-dispute', params),
   getCompensationHistory: (userId) => ipcRenderer.invoke('get-compensation-history', userId),
+  getAllCompensationRecords: (filters) => ipcRenderer.invoke('get-all-compensation-records', filters),
+  exportCompensationCsv: (records) => ipcRenderer.invoke('export-compensation-csv', records),
+  createWorkOrder: (params) => ipcRenderer.invoke('create-work-order', params),
+  getWorkOrders: (filters) => ipcRenderer.invoke('get-work-orders', filters),
+  updateWorkOrder: (params) => ipcRenderer.invoke('update-work-order', params),
 };
 
 contextBridge.exposeInMainWorld('api', api);

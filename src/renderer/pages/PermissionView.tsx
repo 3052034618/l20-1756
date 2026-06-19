@@ -8,10 +8,10 @@ import {
   Space,
   Typography,
   Divider,
-  Card,
   Checkbox,
   message,
   Tooltip,
+  Card,
 } from 'antd';
 import {
   LockOutlined,
@@ -21,10 +21,22 @@ import {
   CaretRightOutlined,
   CheckCircleOutlined,
   InfoCircleOutlined,
+  CopyOutlined,
+  WarningOutlined,
+  SwapOutlined,
+  ClockCircleOutlined,
 } from '@ant-design/icons';
 import type { User, Order, Book, Chapter, UnlockRecord, ReadingProgress } from '../../shared/types';
 
 const { Text, Title, Paragraph } = Typography;
+
+interface DiagnosisResult {
+  key: string;
+  label: string;
+  type: 'success' | 'warning' | 'error' | 'info';
+  description: string;
+  suggestion: string;
+}
 
 interface Props {
   currentUser: User | null;
@@ -86,6 +98,76 @@ const PermissionView: React.FC<Props> = ({
     const locked = chapters.length - unlocked;
     return { free, unlocked, locked, total: chapters.length };
   }, [chapters, unlockedChapterIds]);
+
+  const diagnosis = useMemo((): DiagnosisResult | null => {
+    if (!currentOrder || !selectedBookId) return null;
+    const isUnlocked = unlockedChapterIds.has(currentOrder.chapterId);
+    const ps = currentOrder.payStatus;
+    const isReadingPast = currentProgress && currentProgress.lastReadChapterNo >= currentOrder.chapterNo;
+
+    if (ps === 'success' && isUnlocked) {
+      return {
+        key: 'ok_unlocked',
+        label: '支付成功 + 章节已解锁',
+        type: 'success',
+        description: '订单支付成功，章节解锁记录正常。读者反馈"看不了"可能由以下原因导致：',
+        suggestion: `您好，核实到您的订单（${currentOrder.id}）支付成功且章节已正常解锁，建议您尝试以下操作：\n1. 退出账号重新登录\n2. 切换网络（WiFi/4G）后刷新\n3. 清除App缓存后重新打开\n如仍有问题请再次联系我们！`,
+      };
+    }
+    if (ps === 'success' && !isUnlocked) {
+      return {
+        key: 'paid_locked',
+        label: '支付成功但章节未解锁',
+        type: 'warning',
+        description: '订单已扣款成功，但章节解锁记录缺失，疑似系统延迟或数据同步异常。',
+        suggestion: `您好，经核实您的订单（${currentOrder.id}）已支付成功但章节未能自动解锁，我们将立即为您补发该章节权限，请稍后重新登录查看。给您带来不便深表歉意！`,
+      };
+    }
+    if (ps === 'pending') {
+      return {
+        key: 'pending',
+        label: '支付处理中',
+        type: 'info',
+        description: '订单支付状态为"处理中"，支付结果尚未确认，可能为网络延迟或银行处理中。',
+        suggestion: `您好，您的订单（${currentOrder.id}）支付正在处理中，通常5-15分钟内会出结果。请稍后再查看，如超时仍未到账请联系我们。`,
+      };
+    }
+    if (ps === 'failed') {
+      return {
+        key: 'failed',
+        label: '支付失败',
+        type: 'error',
+        description: '订单支付失败，扣款未成功，因此章节未解锁。',
+        suggestion: `您好，您的订单（${currentOrder.id}）支付未成功，章节暂未解锁。建议您检查支付方式后重新购买，如确认已扣款请提供支付截图，我们将尽快核实处理。`,
+      };
+    }
+    if (ps === 'refunded') {
+      return {
+        key: 'refunded',
+        label: '已退款',
+        type: 'info',
+        description: '该订单已退款，章节权限已收回。',
+        suggestion: `您好，该订单（${currentOrder.id}）已为您办理退款，书币已退回账户余额。如需重新阅读，可使用书币重新购买该章节。`,
+      };
+    }
+    if (isReadingPast && !isUnlocked) {
+      return {
+        key: 'wrong_account',
+        label: '疑似账号错登',
+        type: 'warning',
+        description: '读者最后阅读位置超过该章节号，但该章节未解锁。可能读者使用了另一个账号阅读，当前账号未购买。',
+        suggestion: `您好，经核实您当前账号未购买该章节。您可能在另一账号上进行了购买，建议您：\n1. 检查是否有其他注册手机号/第三方登录\n2. 切换到购买时使用的账号查看\n如确认是同一账号购买，请提供订单号我们进一步核实。`,
+      };
+    }
+    return null;
+  }, [currentOrder, selectedBookId, unlockedChapterIds, currentProgress]);
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text).then(
+      () => message.success('建议回复已复制到剪贴板'),
+      () => message.error('复制失败，请手动选择复制')
+    );
+  };
 
   const handleBatchCompensate = () => {
     if (!selectedChapterIds.length) {
@@ -163,7 +245,7 @@ const PermissionView: React.FC<Props> = ({
             type="info"
             showIcon
             message={`当前关联订单：${currentOrder.id}`}
-            description={`《${currentOrder.bookTitle}》 ${currentOrder.chapterTitle}，扣费 ${currentOrder.amount} 书币，${currentOrder.payTime}`}
+            description={`《${currentOrder.bookTitle}》${currentOrder.chapterTitle}，扣费 ${currentOrder.amount} 书币，${currentOrder.payTime}`}
           />
         )}
 
@@ -202,31 +284,66 @@ const PermissionView: React.FC<Props> = ({
               </Space>
             )}
 
-            {selectedBook && currentOrder && currentOrder.chapterId && (() => {
-              const isUnlocked = unlockedChapterIds.has(currentOrder.chapterId);
-              const chapterPaid = currentOrder.payStatus === 'success';
-              let diagnose = '';
-              let diagType: 'success' | 'warning' | 'error' | 'info' = 'info';
-              if (chapterPaid && isUnlocked) {
-                diagnose = '订单支付成功且章节已解锁。若读者仍无法阅读，建议其退出账号重新登录或切换网络后重试。';
-                diagType = 'success';
-              } else if (chapterPaid && !isUnlocked) {
-                diagnose = '订单支付成功但章节未解锁，疑似系统解锁延迟或数据异常，建议直接补发该章节权限。';
-                diagType = 'warning';
-              } else if (!chapterPaid) {
-                diagnose = '订单未支付成功（当前状态：' + currentOrder.payStatus + '），建议核实支付流水或引导用户重新支付。';
-                diagType = 'error';
-              }
-              return (
+            {diagnosis && (
+              <div style={{ marginBottom: 16 }}>
                 <Alert
-                  style={{ marginBottom: 16 }}
-                  type={diagType}
+                  type={diagnosis.type}
                   showIcon
-                  message="智能诊断"
-                  description={diagnose}
+                  style={{ marginBottom: 0 }}
+                  message={
+                    <span>
+                      <strong>核对结论：{diagnosis.label}</strong>
+                      {diagnosis.type === 'warning' && <WarningOutlined style={{ marginLeft: 8 }} />}
+                    </span>
+                  }
+                  description={diagnosis.description}
                 />
-              );
-            })()}
+                <div
+                  style={{
+                    background: diagnosis.type === 'success' ? '#f6ffed' :
+                      diagnosis.type === 'warning' ? '#fffbe6' :
+                      diagnosis.type === 'error' ? '#fff2f0' : '#e6f4ff',
+                    border: `1px solid ${
+                      diagnosis.type === 'success' ? '#b7eb8f' :
+                      diagnosis.type === 'warning' ? '#ffe58f' :
+                      diagnosis.type === 'error' ? '#ffccc7' : '#91caff'
+                    }`,
+                    borderTop: 'none',
+                    borderRadius: '0 0 8px 8px',
+                    padding: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>建议回复（可一键复制）：</Text>
+                      <div style={{ marginTop: 6, fontSize: 13, lineHeight: 1.8, whiteSpace: 'pre-wrap' }}>
+                        {diagnosis.suggestion}
+                      </div>
+                    </div>
+                    <Button
+                      size="small"
+                      icon={<CopyOutlined />}
+                      onClick={() => copyToClipboard(diagnosis.suggestion)}
+                      style={{ flexShrink: 0, marginLeft: 12 }}
+                    >
+                      复制
+                    </Button>
+                  </div>
+                  {(diagnosis.key === 'paid_locked' || diagnosis.key === 'failed') && (
+                    <div style={{ marginTop: 10 }}>
+                      <Button
+                        type="primary"
+                        size="small"
+                        icon={<GiftOutlined />}
+                        onClick={() => onGoToCompensation(currentOrder || undefined, selectedBook)}
+                      >
+                        前往补偿处理
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             <Divider orientation="left" plain>
               章节列表（单击多选，可批量补发）
@@ -264,6 +381,7 @@ const PermissionView: React.FC<Props> = ({
                 const isUnlocked = unlockedChapterIds.has(c.id);
                 const isFree = c.unlockType === 'free';
                 const isLastRead = currentProgress && currentProgress.lastReadChapterId === c.id;
+                const isOrderChapter = currentOrder && c.id === currentOrder.chapterId;
                 const isSelected = selectedChapterIds.includes(c.id);
                 let cls = 'chapter-item ';
                 if (isFree) cls += 'free ';
@@ -271,6 +389,7 @@ const PermissionView: React.FC<Props> = ({
                 else cls += 'locked ';
                 if (isLastRead) cls += 'last-read ';
                 if (isSelected) cls += 'selected ';
+                if (isOrderChapter) cls += 'order-chapter ';
                 return (
                   <div
                     key={c.id}
@@ -287,6 +406,9 @@ const PermissionView: React.FC<Props> = ({
                     )}
                     {!isFree && !isUnlocked && (
                       <span className="chapter-tag tag-locked">未解锁</span>
+                    )}
+                    {isOrderChapter && (
+                      <span className="chapter-tag tag-order">当前订单</span>
                     )}
                     <div className="chapter-no">
                       {isLastRead && <CaretRightOutlined style={{ color: '#fa8c16' }} />} 第{' '}

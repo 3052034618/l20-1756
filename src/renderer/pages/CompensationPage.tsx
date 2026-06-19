@@ -8,16 +8,13 @@ import {
   Select,
   Empty,
   message,
-  Card,
   Table,
   Tag,
   Space,
-  Divider,
-  Result,
   Typography,
   Modal,
-  Tooltip,
   Alert,
+  DatePicker,
 } from 'antd';
 import {
   CopyOutlined,
@@ -27,13 +24,15 @@ import {
   HistoryOutlined,
   CheckCircleOutlined,
   InfoCircleOutlined,
-  ReloadOutlined,
+  DownloadOutlined,
+  FilterOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import type { User, Order, Book, Chapter, CompensationRecord } from '../../shared/types';
 
 const { TextArea } = Input;
 const { Text } = Typography;
+const { RangePicker } = DatePicker;
 
 interface Props {
   currentUser: User | null;
@@ -51,6 +50,7 @@ const CompensationPage: React.FC<Props> = ({
   const [books, setBooks] = useState<Book[]>([]);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [history, setHistory] = useState<CompensationRecord[]>([]);
+  const [allRecords, setAllRecords] = useState<CompensationRecord[]>([]);
   const [selectedBookId, setSelectedBookId] = useState<string | undefined>(currentBook?.id);
   const [lastResult, setLastResult] = useState<{
     success: boolean;
@@ -59,6 +59,10 @@ const CompensationPage: React.FC<Props> = ({
   } | null>(null);
   const [feedbackVisible, setFeedbackVisible] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
+
+  const [filterType, setFilterType] = useState<string | undefined>();
+  const [filterUserId, setFilterUserId] = useState<string | undefined>(currentUser?.id);
+  const [dateRange, setDateRange] = useState<[string, string] | undefined>();
 
   const [reissueForm] = Form.useForm();
   const [refundForm] = Form.useForm();
@@ -80,11 +84,29 @@ const CompensationPage: React.FC<Props> = ({
     }
   }, [selectedBookId]);
 
-  useEffect(() => {
+  const loadHistory = async () => {
     if (currentUser) {
-      window.api.getCompensationHistory(currentUser.id).then(setHistory);
+      const data = await window.api.getCompensationHistory(currentUser.id);
+      setHistory(data);
     }
-  }, [currentUser, lastResult]);
+  };
+
+  const loadAllRecords = async () => {
+    const filters: { userId?: string; startTime?: string; endTime?: string; type?: string } = {};
+    if (filterUserId) filters.userId = filterUserId;
+    if (filterType) filters.type = filterType;
+    if (dateRange) {
+      filters.startTime = dateRange[0];
+      filters.endTime = dateRange[1];
+    }
+    const data = await window.api.getAllCompensationRecords(filters);
+    setAllRecords(data);
+  };
+
+  useEffect(() => {
+    loadHistory();
+    loadAllRecords();
+  }, [currentUser, lastResult, filterType, filterUserId, dateRange]);
 
   useEffect(() => {
     if (currentOrder && selectedBookId === undefined) {
@@ -179,6 +201,37 @@ const CompensationPage: React.FC<Props> = ({
     );
   };
 
+  const handleExportCsv = async () => {
+    if (!allRecords.length) {
+      message.warning('当前筛选条件下没有记录可导出');
+      return;
+    }
+    try {
+      const csvContent = await window.api.exportCompensationCsv(allRecords);
+      const BOM = '\uFEFF';
+      const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const now = new Date();
+      const pad = (n: number) => n.toString().padStart(2, '0');
+      a.download = `补偿记录_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      message.success(`已导出 ${allRecords.length} 条记录`);
+    } catch (e) {
+      message.error('导出失败');
+    }
+  };
+
+  const typeMap: Record<string, { color: string; text: string; icon: React.ReactNode }> = {
+    chapter_reissue: { color: 'blue', text: '补发章节', icon: <GiftOutlined /> },
+    coin_refund: { color: 'green', text: '退回书币', icon: <DollarOutlined /> },
+    dispute: { color: 'orange', text: '争议登记', icon: <FileTextOutlined /> },
+  };
+
   const historyColumns: ColumnsType<CompensationRecord> = [
     {
       title: '处理时间',
@@ -192,12 +245,7 @@ const CompensationPage: React.FC<Props> = ({
       key: 'type',
       width: 100,
       render: (v) => {
-        const map: Record<string, { color: string; text: string; icon: React.ReactNode }> = {
-          chapter_reissue: { color: 'blue', text: '补发章节', icon: <GiftOutlined /> },
-          coin_refund: { color: 'green', text: '退回书币', icon: <DollarOutlined /> },
-          dispute: { color: 'orange', text: '争议登记', icon: <FileTextOutlined /> },
-        };
-        const m = map[v];
+        const m = typeMap[v];
         return (
           <Tag color={m.color} icon={m.icon}>
             {m.text}
@@ -206,13 +254,29 @@ const CompensationPage: React.FC<Props> = ({
       },
     },
     {
+      title: '作品',
+      dataIndex: 'bookTitle',
+      key: 'bookTitle',
+      width: 140,
+      ellipsis: true,
+      render: (v) => v || '-',
+    },
+    {
+      title: '章节',
+      dataIndex: 'chapterTitles',
+      key: 'chapterTitles',
+      width: 160,
+      ellipsis: true,
+      render: (v) => v ? v.join('、') : '-',
+    },
+    {
       title: '详情',
       dataIndex: 'remark',
       key: 'remark',
       ellipsis: true,
     },
     {
-      title: '数量',
+      title: '数量/金额',
       key: 'qty',
       width: 100,
       align: 'center',
@@ -234,6 +298,23 @@ const CompensationPage: React.FC<Props> = ({
       dataIndex: 'operator',
       key: 'operator',
       width: 100,
+    },
+  ];
+
+  const exportColumns: ColumnsType<CompensationRecord> = [
+    ...historyColumns,
+    {
+      title: '用户',
+      key: 'user',
+      width: 100,
+      render: (_, r) => r.userName || r.userId,
+    },
+    {
+      title: '处理结果',
+      key: 'result',
+      width: 80,
+      align: 'center',
+      render: () => <Tag color="green">已完成</Tag>,
     },
   ];
 
@@ -495,6 +576,80 @@ const CompensationPage: React.FC<Props> = ({
                     />
                   ) : (
                     <Empty description="该用户暂无处理历史" />
+                  )}
+                </>
+              ),
+            },
+            {
+              key: 'audit',
+              label: (
+                <span>
+                  <FilterOutlined /> 操作留痕与导出
+                </span>
+              ),
+              children: (
+                <>
+                  <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <Select
+                      placeholder="操作类型"
+                      allowClear
+                      style={{ width: 140 }}
+                      value={filterType}
+                      onChange={setFilterType}
+                      options={Object.entries(typeMap).map(([k, v]) => ({ value: k, label: v.text }))}
+                    />
+                    <Input
+                      placeholder="用户ID筛选"
+                      allowClear
+                      style={{ width: 160 }}
+                      value={filterUserId}
+                      onChange={(e) => setFilterUserId(e.target.value || undefined)}
+                    />
+                    <RangePicker
+                      onChange={(_, dateStrings) => {
+                        if (dateStrings && dateStrings[0] && dateStrings[1]) {
+                          setDateRange([dateStrings[0], dateStrings[1]]);
+                        } else {
+                          setDateRange(undefined);
+                        }
+                      }}
+                    />
+                    <Button icon={<DownloadOutlined />} type="primary" onClick={handleExportCsv}>
+                      导出 CSV
+                    </Button>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      共 {allRecords.length} 条记录
+                    </Text>
+                  </div>
+                  {allRecords.length > 0 ? (
+                    <Table
+                      columns={exportColumns}
+                      dataSource={allRecords}
+                      rowKey="id"
+                      size="middle"
+                      pagination={{ pageSize: 10 }}
+                      scroll={{ x: 1300 }}
+                      expandable={{
+                        expandedRowRender: (record) => (
+                          <div>
+                            <Text type="secondary" style={{ fontSize: 12 }}>反馈文案：</Text>
+                            <div className="feedback-box" style={{ marginTop: 8 }}>
+                              {record.feedbackTemplate}
+                            </div>
+                            <Button
+                              size="small"
+                              icon={<CopyOutlined />}
+                              style={{ marginTop: 8 }}
+                              onClick={() => copyToClipboard(record.feedbackTemplate)}
+                            >
+                              复制
+                            </Button>
+                          </div>
+                        ),
+                      }}
+                    />
+                  ) : (
+                    <Empty description="暂无符合条件的操作记录" />
                   )}
                 </>
               ),

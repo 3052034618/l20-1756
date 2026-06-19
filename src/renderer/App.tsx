@@ -1,19 +1,21 @@
 import React, { useState } from 'react';
-import { Layout, Menu, theme } from 'antd';
+import { Layout, Menu } from 'antd';
 import {
   SearchOutlined,
   BookOutlined,
   GiftOutlined,
   CustomerServiceOutlined,
+  FileTextOutlined,
 } from '@ant-design/icons';
 import OrderSearch from './pages/OrderSearch';
 import PermissionView from './pages/PermissionView';
 import CompensationPage from './pages/CompensationPage';
-import type { User, Order, Book, ReadingProgress } from '../shared/types';
+import WorkOrderPanel from './pages/WorkOrderPanel';
+import type { User, Order, Book } from '../shared/types';
 
 const { Header, Sider, Content } = Layout;
 
-type PageKey = 'orders' | 'permission' | 'compensation';
+type PageKey = 'orders' | 'permission' | 'compensation' | 'workorders';
 
 const App: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<PageKey>('orders');
@@ -49,6 +51,7 @@ const App: React.FC = () => {
             onUserSelected={handleUserSelected}
             onOrderClick={handleOrderClick}
             currentUser={currentUser}
+            currentOrder={currentOrder}
             onGoToCompensation={handleGoToCompensation}
           />
         );
@@ -69,6 +72,17 @@ const App: React.FC = () => {
             currentOrder={currentOrder}
             currentBook={currentBook}
             operator={operator}
+          />
+        );
+      case 'workorders':
+        return (
+          <WorkOrderPanel
+            currentUser={currentUser}
+            currentOrder={currentOrder}
+            currentBook={currentBook}
+            operator={operator}
+            onUserSelected={handleUserSelected}
+            onGoToCompensation={handleGoToCompensation}
           />
         );
       default:
@@ -115,6 +129,11 @@ const App: React.FC = () => {
               icon: <GiftOutlined />,
               label: '补偿处理',
             },
+            {
+              key: 'workorders',
+              icon: <FileTextOutlined />,
+              label: '售后工单',
+            },
           ]}
         />
       </Sider>
@@ -124,12 +143,18 @@ const App: React.FC = () => {
             {currentPage === 'orders' && '订单查询'}
             {currentPage === 'permission' && '阅读权限'}
             {currentPage === 'compensation' && '补偿处理'}
+            {currentPage === 'workorders' && '售后工单'}
           </div>
           <div className="app-operator">
             当前操作员：<strong>{operator}</strong>
             {currentUser && (
               <span style={{ marginLeft: 20, color: '#1677ff' }}>
                 当前用户：{currentUser.nickname}
+              </span>
+            )}
+            {currentOrder && (
+              <span style={{ marginLeft: 16, color: '#fa8c16', fontSize: 12 }}>
+                关联订单：{currentOrder.id}
               </span>
             )}
           </div>

@@ -1,4 +1,4 @@
-import type { User, Book, Chapter, Order, UnlockRecord, ReadingProgress, CompensationRecord } from '../shared/types';
+import type { User, Book, Chapter, Order, UnlockRecord, ReadingProgress, CompensationRecord, WorkOrder } from '../shared/types';
 
 export const mockUsers: User[] = [
   {
@@ -292,3 +292,59 @@ export const mockReadingProgress: ReadingProgress[] = [
 ];
 
 export const mockCompensationRecords: CompensationRecord[] = [];
+
+export const mockWorkOrders: WorkOrder[] = [
+  {
+    id: 'wo20250615001',
+    type: 'cant_read',
+    status: 'processing',
+    priority: 'high',
+    userId: 'u001',
+    userName: '小明爱看书',
+    orderId: 'o202506150001',
+    bookId: 'b001',
+    bookTitle: '都市至尊神医',
+    chapterNo: 15,
+    chapterTitle: '第15章 突破15',
+    description: '读者反馈已购买第15章但无法阅读，页面仍显示锁定状态',
+    handler: '客服小王',
+    createTime: '2025-06-15 10:40:00',
+    updateTime: '2025-06-15 11:00:00',
+    feedbackTemplate: '亲爱的读者，您反馈的阅读问题我们正在紧急核查中，预计30分钟内为您处理完毕，请稍候。',
+  },
+  {
+    id: 'wo20250614002',
+    type: 'child_mispurchase',
+    status: 'resolved',
+    priority: 'medium',
+    userId: 'u004',
+    userName: '小学生偷偷看漫画',
+    orderId: 'o202506120007',
+    bookId: 'b004',
+    bookTitle: '万古神帝',
+    chapterNo: 30,
+    chapterTitle: '第30章 阴谋30',
+    description: '家长反馈孩子未经允许使用手机购买章节，申请退款',
+    handler: '客服小李',
+    createTime: '2025-06-14 09:15:00',
+    updateTime: '2025-06-14 10:30:00',
+    resolveTime: '2025-06-14 10:30:00',
+    feedbackTemplate: '亲爱的读者，经核实已为您退回15书币，请您前往个人中心查看余额。建议开启支付密码保护功能，避免误操作。',
+    compensationIds: [],
+  },
+  {
+    id: 'wo20250613003',
+    type: 'wrong_price',
+    status: 'pending',
+    priority: 'high',
+    userId: 'u002',
+    userName: '漫迷老王',
+    orderId: 'o202506130006',
+    bookId: 'b003',
+    bookTitle: '重生之都市修仙',
+    chapterNo: 25,
+    chapterTitle: '第25章 试炼25',
+    description: '读者反映第25章标价10书币但实际扣费15书币，要求差价补偿',
+    createTime: '2025-06-13 09:00:00',
+  },
+];

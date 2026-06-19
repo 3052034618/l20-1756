@@ -7,8 +7,8 @@ import {
   Space,
   Empty,
   Alert,
-  Tooltip,
   Typography,
+  message,
 } from 'antd';
 import {
   SearchOutlined,
@@ -19,9 +19,10 @@ import {
   CheckCircleOutlined,
   ClockCircleOutlined,
   CloseCircleOutlined,
+  NumberOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import type { User, Order, Book, ReadingProgress } from '../../shared/types';
+import type { User, Order, Book, OrderSearchResult } from '../../shared/types';
 
 const { Text } = Typography;
 
@@ -29,13 +30,17 @@ interface Props {
   onUserSelected: (user: User) => void;
   onOrderClick: (order: Order) => void;
   currentUser: User | null;
+  currentOrder: Order | null;
   onGoToCompensation: (order?: Order, book?: Book) => void;
 }
+
+const ORDER_ID_PATTERN = /^o\d{13,}$/;
 
 const OrderSearch: React.FC<Props> = ({
   onUserSelected,
   onOrderClick,
   currentUser,
+  currentOrder,
   onGoToCompensation,
 }) => {
   const [keyword, setKeyword] = useState('');
@@ -43,6 +48,8 @@ const OrderSearch: React.FC<Props> = ({
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
+  const [orderDirectSearch, setOrderDirectSearch] = useState(false);
 
   const handleSearch = async () => {
     if (!keyword.trim()) {
@@ -51,17 +58,37 @@ const OrderSearch: React.FC<Props> = ({
     }
     setLoading(true);
     setSearchError(null);
+    setHighlightedOrderId(null);
+    setOrderDirectSearch(false);
+
     try {
-      const user = await window.api.searchUser(keyword);
-      if (user) {
-        setSearchedUser(user);
-        onUserSelected(user);
-        const userOrders = await window.api.getUserOrders(user.id);
-        setOrders(userOrders);
+      const isOrderId = ORDER_ID_PATTERN.test(keyword.trim());
+      if (isOrderId) {
+        const result: OrderSearchResult | null = await window.api.searchOrder(keyword.trim());
+        if (result) {
+          setSearchedUser(result.user);
+          onUserSelected(result.user);
+          const userOrders = await window.api.getUserOrders(result.user.id);
+          setOrders(userOrders);
+          setHighlightedOrderId(result.order.id);
+          setOrderDirectSearch(true);
+        } else {
+          setSearchedUser(null);
+          setOrders([]);
+          setSearchError('未找到该订单号对应的记录，请核实订单号是否正确');
+        }
       } else {
-        setSearchedUser(null);
-        setOrders([]);
-        setSearchError('未找到匹配的用户，请检查输入信息');
+        const user = await window.api.searchUser(keyword);
+        if (user) {
+          setSearchedUser(user);
+          onUserSelected(user);
+          const userOrders = await window.api.getUserOrders(user.id);
+          setOrders(userOrders);
+        } else {
+          setSearchedUser(null);
+          setOrders([]);
+          setSearchError('未找到匹配的用户，请检查输入信息');
+        }
       }
     } catch (e) {
       setSearchError('查询失败，请稍后重试');
@@ -90,7 +117,16 @@ const OrderSearch: React.FC<Props> = ({
       key: 'id',
       width: 170,
       ellipsis: true,
-      render: (v) => <Text code>{v}</Text>,
+      render: (v, record) => (
+        <Text code={record.id !== highlightedOrderId} strong={record.id === highlightedOrderId}>
+          {v}
+          {record.id === highlightedOrderId && (
+            <Tag color="gold" style={{ marginLeft: 6, fontSize: 10 }}>
+              查询命中
+            </Tag>
+          )}
+        </Text>
+      ),
     },
     {
       title: '作品名称',
@@ -161,7 +197,10 @@ const OrderSearch: React.FC<Props> = ({
             type="link"
             size="small"
             icon={<EyeOutlined />}
-            onClick={() => onOrderClick(record)}
+            onClick={() => {
+              setCurrentOrderState(record);
+              onOrderClick(record);
+            }}
           >
             查看权限
           </Button>
@@ -178,14 +217,18 @@ const OrderSearch: React.FC<Props> = ({
     },
   ];
 
+  const setCurrentOrderState = (order: Order) => {
+    setHighlightedOrderId(order.id);
+  };
+
   return (
     <div>
       <div className="page-card" style={{ marginBottom: 16 }}>
-        <div className="page-title">用户搜索</div>
-        <Space.Compact style={{ width: '100%', maxWidth: 600 }}>
+        <div className="page-title">用户 / 订单搜索</div>
+        <Space.Compact style={{ width: '100%', maxWidth: 680 }}>
           <Input
             size="large"
-            placeholder="请输入用户昵称 / 手机号后四位 / 用户ID / 订单号"
+            placeholder="请输入用户昵称 / 手机号后四位 / 订单号（o开头）"
             prefix={<UserOutlined />}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
@@ -202,13 +245,18 @@ const OrderSearch: React.FC<Props> = ({
             查询
           </Button>
         </Space.Compact>
+        <div style={{ marginTop: 8 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            <NumberOutlined /> 输入完整订单号（如 o202506150001）可直接定位读者并高亮该订单
+          </Text>
+        </div>
         {searchError && (
           <Alert
-            style={{ marginTop: 12, maxWidth: 600 }}
+            style={{ marginTop: 12, maxWidth: 680 }}
             type="warning"
             showIcon
             message={searchError}
-            description="可尝试使用以下示例：小明爱看书 / 1234 / 5678 / 漫迷老王"
+            description="可尝试：小明爱看书 / 1234 / 5678 / o202506150001"
           />
         )}
       </div>
@@ -242,6 +290,17 @@ const OrderSearch: React.FC<Props> = ({
             </div>
           </div>
 
+          {orderDirectSearch && highlightedOrderId && (
+            <Alert
+              style={{ marginBottom: 16 }}
+              type="info"
+              showIcon
+              message="订单号直查结果"
+              description={`已通过订单号定位到读者「${searchedUser.nickname}」，该订单在列表中已用金色标签标记。点击「查看权限」可带着该订单进入阅读权限页核对。`}
+              closable
+            />
+          )}
+
           <div className="page-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
               <div className="page-title" style={{ marginBottom: 0 }}>
@@ -261,6 +320,9 @@ const OrderSearch: React.FC<Props> = ({
                 size="middle"
                 pagination={{ pageSize: 8, showSizeChanger: false }}
                 scroll={{ x: 1100 }}
+                rowClassName={(record) =>
+                  record.id === highlightedOrderId ? 'highlighted-order-row' : ''
+                }
               />
             ) : (
               <Empty description="该用户暂无购买记录" />
@@ -274,10 +336,10 @@ const OrderSearch: React.FC<Props> = ({
           <Empty
             description={
               <span>
-                请先搜索用户，即可查看订单和解锁记录
+                请先搜索用户或订单号，即可查看订单和解锁记录
                 <br />
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  示例关键词：小明爱看书、1234、5678、夜色如墨
+                  示例：小明爱看书、1234、5678、o202506150001
                 </Text>
               </span>
             }
