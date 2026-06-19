@@ -113,6 +113,10 @@ const CompensationPage: React.FC<Props> = ({
       setSelectedBookId(currentOrder.bookId);
     }
     if (currentOrder) {
+      reissueForm.setFieldsValue({
+        orderId: currentOrder.id,
+        bookId: currentOrder.bookId,
+      });
       refundForm.setFieldsValue({
         orderId: currentOrder.id,
         amount: currentOrder.amount,
@@ -125,7 +129,7 @@ const CompensationPage: React.FC<Props> = ({
     }
   }, [currentOrder]);
 
-  const handleReissue = async (values: { bookId: string; chapterIds: string[]; remark?: string }) => {
+  const handleReissue = async (values: { bookId: string; chapterIds: string[]; remark?: string; orderId?: string }) => {
     if (!currentUser) return;
     if (!values.chapterIds || values.chapterIds.length === 0) {
       message.warning('请选择要补发的章节');
@@ -137,6 +141,7 @@ const CompensationPage: React.FC<Props> = ({
         bookId: values.bookId,
         chapterIds: values.chapterIds,
         operator,
+        orderId: values.orderId || currentOrder?.id,
       });
       setLastResult(res);
       setFeedbackText(res.record.feedbackTemplate);
@@ -402,6 +407,9 @@ const CompensationPage: React.FC<Props> = ({
                       />
                     </Form.Item>
                   </div>
+                  <Form.Item label="关联订单号（选填）" name="orderId" initialValue={currentOrder?.id}>
+                    <Input placeholder="关联订单号，便于运营对账复盘" />
+                  </Form.Item>
                   <Form.Item
                     label="选择需补发的章节（可多选）"
                     name="chapterIds"

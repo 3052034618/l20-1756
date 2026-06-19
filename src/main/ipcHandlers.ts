@@ -90,6 +90,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         bookId: string;
         chapterIds: string[];
         operator: string;
+        orderId?: string;
       }
     ): { success: boolean; record: CompensationRecord; message: string } => {
       const book = mockBooks.find((b) => b.id === params.bookId);
@@ -114,6 +115,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
 
       const record: CompensationRecord = {
         id: generateId('cmp'),
+        orderId: params.orderId,
         userId: params.userId,
         userName: user?.nickname,
         type: 'chapter_reissue',
@@ -304,12 +306,20 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         chapterNo?: number;
         description: string;
         handler?: string;
+        feedbackTemplate?: string;
       }
     ): WorkOrder => {
       const user = mockUsers.find((u) => u.id === params.userId);
       const order = params.orderId ? mockOrders.find((o) => o.id === params.orderId) : undefined;
       const book = params.bookId ? mockBooks.find((b) => b.id === params.bookId) : undefined;
       const now = getCurrentTime();
+
+      const feedbackByType: Record<string, string> = {
+        cant_read: `亲爱的读者，您反馈的"购买后无法阅读"问题我们已收到并正在加急处理，核实后将第一时间为您补发阅读权限，请您留意站内消息通知，感谢您的理解与配合！`,
+        child_mispurchase: `亲爱的读者，您反馈的误购问题我们已收到，核实后将尽快为您办理退款，书币将退回至您的账户余额，请您留意到账通知，如有疑问可随时联系我们。`,
+        wrong_price: `亲爱的读者，您反馈的章节价格问题我们已收到，正在核实定价信息，确认后将为您调整或补退差额，请您留意站内消息，感谢您的反馈！`,
+        other: `亲爱的读者，您反馈的问题我们已收到并已安排专员处理，请留意站内消息通知，感谢您的理解与支持！`,
+      };
 
       const wo: WorkOrder = {
         id: generateId('wo'),
@@ -327,6 +337,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         handler: params.handler,
         createTime: now,
         updateTime: now,
+        feedbackTemplate: params.feedbackTemplate || feedbackByType[params.type] || feedbackByType.other,
       };
       mockWorkOrders.push(wo);
       return wo;
@@ -371,6 +382,15 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
       wo.updateTime = now;
       if (params.status === 'resolved' || params.status === 'closed') {
         wo.resolveTime = now;
+        if (!wo.feedbackTemplate) {
+          const resolvedFeedback: Record<string, string> = {
+            cant_read: `亲爱的读者，您反馈的"购买后无法阅读"问题已处理完毕，阅读权限已为您补发，请退出账号重新登录或刷新页面后查看。如仍有问题请随时联系我们，祝您阅读愉快！`,
+            child_mispurchase: `亲爱的读者，您反馈的误购问题已处理完毕，书币已退回至您的账户余额，请前往个人中心查看。如有疑问请随时联系我们！`,
+            wrong_price: `亲爱的读者，您反馈的章节价格问题已核实处理，差额已补退至您的账户余额，请查看确认。如有其他问题请随时联系我们！`,
+            other: `亲爱的读者，您反馈的问题已处理完毕，请查看站内消息了解详情。如有疑问请随时联系我们，感谢您的理解与支持！`,
+          };
+          wo.feedbackTemplate = resolvedFeedback[wo.type] || resolvedFeedback.other;
+        }
       }
       return wo;
     }

@@ -104,7 +104,17 @@ const PermissionView: React.FC<Props> = ({
     const isUnlocked = unlockedChapterIds.has(currentOrder.chapterId);
     const ps = currentOrder.payStatus;
     const isReadingPast = currentProgress && currentProgress.lastReadChapterNo >= currentOrder.chapterNo;
+    const isReadingFarPast = currentProgress && currentProgress.lastReadChapterNo > currentOrder.chapterNo + 2;
 
+    if (isReadingFarPast && !isUnlocked) {
+      return {
+        key: 'wrong_account',
+        label: '疑似账号错登',
+        type: 'warning',
+        description: '读者最后阅读位置远超该订单章节号，但该章节未解锁。极可能读者在另一账号上阅读和购买，当前账号未购买此章节。',
+        suggestion: `您好，经核实您当前账号未购买该章节。您可能在另一账号上进行了购买，建议您：\n1. 检查是否有其他注册手机号/第三方登录\n2. 切换到购买时使用的账号查看\n如确认是同一账号购买，请提供订单号我们进一步核实。`,
+      };
+    }
     if (ps === 'success' && isUnlocked) {
       return {
         key: 'ok_unlocked',
@@ -115,6 +125,15 @@ const PermissionView: React.FC<Props> = ({
       };
     }
     if (ps === 'success' && !isUnlocked) {
+      if (isReadingPast) {
+        return {
+          key: 'wrong_account',
+          label: '疑似账号错登',
+          type: 'warning',
+          description: '读者最后阅读位置达到或超过该章节号，但章节未解锁。可能读者在另一账号上阅读和购买，当前账号未购买。',
+          suggestion: `您好，经核实您当前账号未购买该章节。您可能在另一账号上进行了购买，建议您：\n1. 检查是否有其他注册手机号/第三方登录\n2. 切换到购买时使用的账号查看\n如确认是同一账号购买，请提供订单号我们进一步核实。`,
+        };
+      }
       return {
         key: 'paid_locked',
         label: '支付成功但章节未解锁',

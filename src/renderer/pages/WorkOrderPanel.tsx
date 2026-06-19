@@ -105,6 +105,7 @@ const WorkOrderPanel: React.FC<Props> = ({
       chapterNo: currentOrder?.chapterNo,
       description: values.description,
       handler: values.handler || operator,
+      feedbackTemplate: values.feedbackTemplate,
     });
     message.success('工单已创建');
     setCreateVisible(false);
@@ -112,20 +113,30 @@ const WorkOrderPanel: React.FC<Props> = ({
     loadWorkOrders();
   };
 
-  const handleUpdateStatus = async (wo: WorkOrder, status: WorkOrder['status']) => {
-    await window.api.updateWorkOrder({
+  const [resolveFeedback, setResolveFeedback] = useState('');
+
+  const handleUpdateStatus = async (wo: WorkOrder, status: WorkOrder['status'], feedback?: string) => {
+    const updateParams: any = {
       id: wo.id,
       status,
       handler: operator,
-    });
+    };
+    if (feedback) {
+      updateParams.feedbackTemplate = feedback;
+    }
+    const updated = await window.api.updateWorkOrder(updateParams);
     message.success(`工单已更新为「${statusMap[status].text}」`);
     loadWorkOrders();
-    if (selectedWo?.id === wo.id) {
-      setSelectedWo({ ...wo, status, handler: operator });
+    if (selectedWo?.id === wo.id && updated) {
+      setSelectedWo(updated);
     }
   };
 
   const copyToClipboard = (text: string) => {
+    if (!text || !text.trim()) {
+      message.warning('话术内容为空，无法复制');
+      return;
+    }
     navigator.clipboard.writeText(text).then(
       () => message.success('话术已复制'),
       () => message.error('复制失败')
@@ -314,6 +325,9 @@ const WorkOrderPanel: React.FC<Props> = ({
           <Form.Item label="处理人" name="handler" initialValue={operator}>
             <Input placeholder="默认为当前操作员" />
           </Form.Item>
+          <Form.Item label="给读者的话术（选填，留空将按问题类型自动生成）" name="feedbackTemplate">
+            <TextArea rows={3} placeholder="自定义回复给读者的话术，不填将自动生成..." />
+          </Form.Item>
           {!currentUser && (
             <Alert type="warning" message="请先在「订单查询」中选择用户，否则工单无法关联用户" />
           )}
@@ -323,7 +337,7 @@ const WorkOrderPanel: React.FC<Props> = ({
       <Modal
         title={`工单详情 - ${selectedWo?.id || ''}`}
         open={detailVisible}
-        onCancel={() => setDetailVisible(false)}
+        onCancel={() => { setDetailVisible(false); setResolveFeedback(''); }}
         footer={[
           selectedWo?.status === 'pending' && (
             <Button key="start" type="primary" onClick={() => { handleUpdateStatus(selectedWo!, 'processing'); setDetailVisible(false); }}>
@@ -331,11 +345,15 @@ const WorkOrderPanel: React.FC<Props> = ({
             </Button>
           ),
           selectedWo?.status === 'processing' && (
-            <Button key="resolve" type="primary" onClick={() => { handleUpdateStatus(selectedWo!, 'resolved'); setDetailVisible(false); }}>
+            <Button key="resolve" type="primary" onClick={() => {
+              handleUpdateStatus(selectedWo!, 'resolved', resolveFeedback || undefined);
+              setDetailVisible(false);
+              setResolveFeedback('');
+            }}>
               标记解决
             </Button>
           ),
-          <Button key="close" onClick={() => setDetailVisible(false)}>关闭</Button>,
+          <Button key="close" onClick={() => { setDetailVisible(false); setResolveFeedback(''); }}>关闭</Button>,
         ].filter(Boolean)}
         width={640}
       >
@@ -372,11 +390,11 @@ const WorkOrderPanel: React.FC<Props> = ({
               {selectedWo.updateTime && ` · 更新时间：${selectedWo.updateTime}`}
               {selectedWo.resolveTime && ` · 解决时间：${selectedWo.resolveTime}`}
             </div>
-            {selectedWo.feedbackTemplate && (
+            <div style={{ marginTop: 12 }}>
+              <Text strong>给读者的话术：</Text>
+            </div>
+            {selectedWo.feedbackTemplate ? (
               <>
-                <div style={{ marginTop: 12 }}>
-                  <Text strong>给读者的话术：</Text>
-                </div>
                 <div className="feedback-box" style={{ marginTop: 8 }}>
                   {selectedWo.feedbackTemplate}
                 </div>
@@ -389,6 +407,22 @@ const WorkOrderPanel: React.FC<Props> = ({
                   复制话术
                 </Button>
               </>
+            ) : (
+              <div style={{ marginTop: 8, padding: '8px 12px', background: '#fafafa', borderRadius: 6, color: '#999', fontSize: 13 }}>
+                暂无话术，标记解决后将自动生成
+              </div>
+            )}
+            {selectedWo.status === 'processing' && (
+              <div style={{ marginTop: 12 }}>
+                <Text type="secondary" style={{ fontSize: 12 }}>标记解决时可补充/覆盖话术（留空将自动生成）：</Text>
+                <TextArea
+                  rows={3}
+                  value={resolveFeedback}
+                  onChange={(e) => setResolveFeedback(e.target.value)}
+                  placeholder="输入自定义话术，留空则自动生成解决话术..."
+                  style={{ marginTop: 6 }}
+                />
+              </div>
             )}
           </div>
         )}

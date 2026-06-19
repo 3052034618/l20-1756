@@ -24,6 +24,7 @@ export interface Api {
     bookId: string;
     chapterIds: string[];
     operator: string;
+    orderId?: string;
   }) => Promise<{ success: boolean; record: CompensationRecord; message: string }>;
   refundCoins: (params: {
     userId: string;
@@ -55,6 +56,7 @@ export interface Api {
     chapterNo?: number;
     description: string;
     handler?: string;
+    feedbackTemplate?: string;
   }) => Promise<WorkOrder>;
   getWorkOrders: (filters?: {
     status?: string;

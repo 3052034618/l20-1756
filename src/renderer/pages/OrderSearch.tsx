@@ -68,6 +68,7 @@ const OrderSearch: React.FC<Props> = ({
         if (result) {
           setSearchedUser(result.user);
           onUserSelected(result.user);
+          onOrderClick(result.order);
           const userOrders = await window.api.getUserOrders(result.user.id);
           setOrders(userOrders);
           setHighlightedOrderId(result.order.id);
