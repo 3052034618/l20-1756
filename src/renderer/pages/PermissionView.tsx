@@ -354,7 +354,7 @@ const PermissionView: React.FC<Props> = ({
                         type="primary"
                         size="small"
                         icon={<GiftOutlined />}
-                        onClick={() => onGoToCompensation(currentOrder || undefined, selectedBook)}
+                        onClick={() => onGoToCompensation(currentOrder || undefined, selectedBook, undefined, 'permission_page')}
                       >
                         前往补偿处理
                       </Button>

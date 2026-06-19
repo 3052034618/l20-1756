@@ -42,6 +42,7 @@ interface Props {
   currentBook: Book | null;
   currentWorkOrder: WorkOrder | null;
   source?: CompensationRecord['source'];
+  defaultTab?: string;
   operator: string;
   onComplete?: (record: CompensationRecord) => void;
 }
@@ -52,6 +53,7 @@ const CompensationPage: React.FC<Props> = ({
   currentBook,
   currentWorkOrder,
   source,
+  defaultTab = 'reissue',
   operator,
   onComplete,
 }) => {
@@ -60,6 +62,7 @@ const CompensationPage: React.FC<Props> = ({
   const [history, setHistory] = useState<CompensationRecord[]>([]);
   const [allRecords, setAllRecords] = useState<CompensationRecord[]>([]);
   const [selectedBookId, setSelectedBookId] = useState<string | undefined>(currentBook?.id);
+  const [activeTab, setActiveTab] = useState<string>(defaultTab);
   const [lastResult, setLastResult] = useState<{
     success: boolean;
     record: CompensationRecord;
@@ -83,6 +86,10 @@ const CompensationPage: React.FC<Props> = ({
   useEffect(() => {
     if (currentBook) setSelectedBookId(currentBook.id);
   }, [currentBook]);
+
+  useEffect(() => {
+    setActiveTab(defaultTab);
+  }, [defaultTab]);
 
   useEffect(() => {
     if (selectedBookId) {
@@ -472,6 +479,8 @@ const CompensationPage: React.FC<Props> = ({
       <div className="page-card">
         <Tabs
           size="large"
+          activeKey={activeTab}
+          onChange={setActiveTab}
           tabBarExtraContent={
             <div className="tabs-extra">
               <Text type="secondary" style={{ fontSize: 12 }}>

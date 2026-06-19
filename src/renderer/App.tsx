@@ -24,6 +24,7 @@ const App: React.FC = () => {
   const [currentBook, setCurrentBook] = useState<Book | null>(null);
   const [currentWorkOrder, setCurrentWorkOrder] = useState<WorkOrder | null>(null);
   const [compensationSource, setCompensationSource] = useState<CompensationRecord['source']>();
+  const [compensationTab, setCompensationTab] = useState<string>('reissue');
   const [operator] = useState('客服小王');
 
   const handleUserSelected = (user: User) => {
@@ -43,11 +44,18 @@ const App: React.FC = () => {
     setCurrentBook(book);
   };
 
-  const handleGoToCompensation = (order?: Order, book?: Book, workOrder?: WorkOrder, source?: CompensationRecord['source']) => {
+  const handleGoToCompensation = (
+    order?: Order,
+    book?: Book,
+    workOrder?: WorkOrder,
+    source?: CompensationRecord['source'],
+    defaultTab?: string
+  ) => {
     if (order) setCurrentOrder(order);
     if (book) setCurrentBook(book);
     if (workOrder) setCurrentWorkOrder(workOrder);
-    if (source) setCompensationSource(source);
+    setCompensationSource(source);
+    setCompensationTab(defaultTab || 'reissue');
     setCurrentPage('compensation');
   };
 
@@ -61,13 +69,23 @@ const App: React.FC = () => {
       if (!compensationIds.includes(record.id)) {
         compensationIds.push(record.id);
       }
-      await window.api.updateWorkOrder({
+      const updatedWo = await window.api.updateWorkOrder({
         id: currentWorkOrder.id,
         compensationIds,
       });
-      message.success('处理单号已关联至工单');
+      message.success('处理单号已关联至工单，正在返回工单详情...');
+      setCurrentPage('workorders');
+      if (updatedWo) {
+        setCurrentWorkOrder(updatedWo);
+        setTimeout(() => {
+          const ev = new CustomEvent('open-workorder-detail', { detail: updatedWo });
+          window.dispatchEvent(ev);
+        }, 100);
+      }
+    } else {
+      setCompensationSource(undefined);
+      setCompensationTab('reissue');
     }
-    setCurrentWorkOrder(null);
   };
 
   const renderPage = () => {
@@ -101,6 +119,7 @@ const App: React.FC = () => {
             currentBook={currentBook}
             currentWorkOrder={currentWorkOrder}
             source={compensationSource}
+            defaultTab={compensationTab}
             operator={operator}
             onComplete={handleCompensationComplete}
           />

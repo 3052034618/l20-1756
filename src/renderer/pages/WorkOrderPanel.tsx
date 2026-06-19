@@ -53,7 +53,7 @@ interface Props {
   currentWorkOrder: WorkOrder | null;
   operator: string;
   onUserSelected: (user: User) => void;
-  onGoToCompensation: (order?: Order, book?: Book, workOrder?: WorkOrder, source?: CompensationRecord['source']) => void;
+  onGoToCompensation: (order?: Order, book?: Book, workOrder?: WorkOrder, source?: CompensationRecord['source'], defaultTab?: string) => void;
   onWorkOrderSelect: (workOrder: WorkOrder) => void;
 }
 
@@ -143,6 +143,20 @@ const WorkOrderPanel: React.FC<Props> = ({
   }, [filterStatus, filterType, currentUser]);
 
   useEffect(() => {
+    const handleOpenDetail = (ev: any) => {
+      const wo: WorkOrder = ev.detail;
+      if (wo) {
+        setSelectedWo(wo);
+        setDetailVisible(true);
+      }
+    };
+    window.addEventListener('open-workorder-detail', handleOpenDetail as EventListener);
+    return () => {
+      window.removeEventListener('open-workorder-detail', handleOpenDetail as EventListener);
+    };
+  }, []);
+
+  useEffect(() => {
     if (activeTab === 'stats') {
       loadStats();
     }
@@ -193,12 +207,12 @@ const WorkOrderPanel: React.FC<Props> = ({
     }
   };
 
-  const handleGoToCompensation = (wo: WorkOrder) => {
+  const handleGoToCompensation = (wo: WorkOrder, tab: string) => {
     onWorkOrderSelect(wo);
     setDetailVisible(false);
     const order = wo.orderId ? { id: wo.orderId, bookId: wo.bookId, bookTitle: wo.bookTitle, chapterId: wo.chapterNo, chapterNo: wo.chapterNo, chapterTitle: wo.chapterTitle, payStatus: 'success' as const } as Order : undefined;
     const book = wo.bookId ? { id: wo.bookId, title: wo.bookTitle } as Book : undefined;
-    onGoToCompensation(order, book, wo, 'workorder_page');
+    onGoToCompensation(order, book, wo, 'workorder_page', tab);
   };
 
   const copyToClipboard = (text: string) => {
@@ -465,7 +479,14 @@ const WorkOrderPanel: React.FC<Props> = ({
                                     <List.Item.Meta
                                       avatar={<Badge color={typeMap[item.typeKey]?.color || 'default'} />}
                                       title={item.type}
-                                      description={<Text strong style={{ fontSize: 16 }}>{item.count} 笔</Text>}
+                                      description={
+                                        <Space>
+                                          <Text strong style={{ fontSize: 16, color: '#1f1f1f' }}>{item.count} 笔</Text>
+                                          <Text type="secondary" style={{ fontSize: 12 }}>
+                                            平均耗时：<Tag color="blue" style={{ marginLeft: 4 }}>{item.avgDuration}</Tag>
+                                          </Text>
+                                        </Space>
+                                      }
                                     />
                                   </List.Item>
                                 )}
@@ -500,7 +521,16 @@ const WorkOrderPanel: React.FC<Props> = ({
                                           {item.status}
                                         </Tag>
                                       }
-                                      description={<Text strong style={{ fontSize: 16 }}>{item.count} 笔</Text>}
+                                      description={
+                                        <Space>
+                                          <Text strong style={{ fontSize: 16, color: '#1f1f1f' }}>{item.count} 笔</Text>
+                                          {item.avgDuration !== '-' && (
+                                            <Text type="secondary" style={{ fontSize: 12 }}>
+                                              平均耗时：<Tag color="blue" style={{ marginLeft: 4 }}>{item.avgDuration}</Tag>
+                                            </Text>
+                                          )}
+                                        </Space>
+                                      }
                                     />
                                   </List.Item>
                                 )}
@@ -619,13 +649,13 @@ const WorkOrderPanel: React.FC<Props> = ({
           ),
           selectedWo?.status === 'processing' && (
             <>
-              <Button key="reissue" icon={<GiftOutlined />} onClick={() => handleGoToCompensation(selectedWo!)}>
+              <Button key="reissue" icon={<GiftOutlined />} onClick={() => handleGoToCompensation(selectedWo!, 'reissue')}>
                 去补发
               </Button>
-              <Button key="refund" icon={<DollarOutlined />} onClick={() => handleGoToCompensation(selectedWo!)}>
+              <Button key="refund" icon={<DollarOutlined />} onClick={() => handleGoToCompensation(selectedWo!, 'refund')}>
                 去退款
               </Button>
-              <Button key="dispute" icon={<FileTextOutlined />} onClick={() => handleGoToCompensation(selectedWo!)}>
+              <Button key="dispute" icon={<FileTextOutlined />} onClick={() => handleGoToCompensation(selectedWo!, 'dispute')}>
                 争议登记
               </Button>
               <Button key="resolve" type="primary" onClick={() => {

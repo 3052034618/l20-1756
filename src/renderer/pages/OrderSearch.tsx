@@ -22,7 +22,7 @@ import {
   NumberOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import type { User, Order, Book, OrderSearchResult } from '../../shared/types';
+import type { User, Order, Book, OrderSearchResult, CompensationRecord } from '../../shared/types';
 
 const { Text } = Typography;
 
@@ -32,7 +32,7 @@ interface Props {
   onOrderHighlight: (order: Order) => void;
   currentUser: User | null;
   currentOrder: Order | null;
-  onGoToCompensation: (order?: Order, book?: Book) => void;
+  onGoToCompensation: (order?: Order, book?: Book, workOrder?: any, source?: CompensationRecord['source']) => void;
 }
 
 const ORDER_ID_PATTERN = /^o\d{13,}$/;
@@ -310,7 +310,7 @@ const OrderSearch: React.FC<Props> = ({
                 最近解锁记录
               </div>
               <Space>
-                <Button icon={<GiftOutlined />} onClick={() => onGoToCompensation()}>
+                <Button icon={<GiftOutlined />} onClick={() => onGoToCompensation(undefined, undefined, undefined, 'order_page')}>
                   进入补偿处理
                 </Button>
               </Space>

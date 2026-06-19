@@ -435,8 +435,8 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   ipcMain.handle(
     'get-work-order-stats',
     (_event, filters?: { startTime?: string; endTime?: string }): {
-      byType: { type: string; count: number }[];
-      byStatus: { status: string; count: number }[];
+      byType: { type: string; typeKey: string; count: number; avgDuration: string }[];
+      byStatus: { status: string; statusKey: string; count: number; avgDuration: string }[];
       byHandler: { handler: string; count: number; avgDuration: string }[];
       totalCount: number;
       avgDuration: string;
@@ -462,42 +462,57 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         closed: '已关闭',
       };
 
-      const byTypeMap = new Map<string, number>();
-      const byStatusMap = new Map<string, number>();
-      const byHandlerMap = new Map<string, { count: number; totalDur: number }>();
+      type Acc = { count: number; totalDur: number };
+      const byTypeMap = new Map<string, Acc>();
+      const byStatusMap = new Map<string, Acc>();
+      const byHandlerMap = new Map<string, Acc>();
       let totalDur = 0;
       let resolvedCount = 0;
 
       records.forEach((w) => {
-        byTypeMap.set(w.type, (byTypeMap.get(w.type) || 0) + 1);
-        byStatusMap.set(w.status, (byStatusMap.get(w.status) || 0) + 1);
+        const dur = w.resolveTime ? calcDurationMinutes(w.createTime, w.resolveTime) : 0;
+        if (w.resolveTime) {
+          totalDur += dur;
+          resolvedCount += 1;
+        }
+
+        const t = byTypeMap.get(w.type) || { count: 0, totalDur: 0 };
+        t.count += 1;
+        if (w.resolveTime) t.totalDur += dur;
+        byTypeMap.set(w.type, t);
+
+        const s = byStatusMap.get(w.status) || { count: 0, totalDur: 0 };
+        s.count += 1;
+        if (w.resolveTime) s.totalDur += dur;
+        byStatusMap.set(w.status, s);
+
         if (w.handler) {
           const h = byHandlerMap.get(w.handler) || { count: 0, totalDur: 0 };
           h.count += 1;
-          if (w.resolveTime) {
-            const dur = calcDurationMinutes(w.createTime, w.resolveTime);
-            h.totalDur += dur;
-            totalDur += dur;
-            resolvedCount += 1;
-          }
+          if (w.resolveTime) h.totalDur += dur;
           byHandlerMap.set(w.handler, h);
         }
       });
 
+      const calcAvg = (acc: Acc) =>
+        acc.totalDur > 0 && acc.count > 0 ? formatDuration(Math.round(acc.totalDur / acc.count)) : '-';
+
       const byType = Array.from(byTypeMap.entries()).map(([k, v]) => ({
         type: typeMap[k] || k,
         typeKey: k,
-        count: v,
+        count: v.count,
+        avgDuration: calcAvg(v),
       }));
       const byStatus = Array.from(byStatusMap.entries()).map(([k, v]) => ({
         status: statusMap[k] || k,
         statusKey: k,
-        count: v,
+        count: v.count,
+        avgDuration: calcAvg(v),
       }));
       const byHandler = Array.from(byHandlerMap.entries()).map(([k, v]) => ({
         handler: k,
         count: v.count,
-        avgDuration: v.totalDur > 0 && v.count > 0 ? formatDuration(Math.round(v.totalDur / v.count)) : '-',
+        avgDuration: calcAvg(v),
       }));
 
       const avgDuration = resolvedCount > 0 ? formatDuration(Math.round(totalDur / resolvedCount)) : '-';

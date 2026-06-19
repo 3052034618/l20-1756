@@ -77,8 +77,8 @@ export interface Api {
     compensationIds?: string[];
   }) => Promise<WorkOrder | null>;
   getWorkOrderStats: (filters?: { startTime?: string; endTime?: string }) => Promise<{
-    byType: { type: string; typeKey: string; count: number }[];
-    byStatus: { status: string; statusKey: string; count: number }[];
+    byType: { type: string; typeKey: string; count: number; avgDuration: string }[];
+    byStatus: { status: string; statusKey: string; count: number; avgDuration: string }[];
     byHandler: { handler: string; count: number; avgDuration: string }[];
     totalCount: number;
     avgDuration: string;
