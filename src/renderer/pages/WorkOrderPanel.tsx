@@ -15,6 +15,13 @@ import {
   message,
   DatePicker,
   Tooltip,
+  Tabs,
+  Card,
+  Row,
+  Col,
+  Statistic,
+  Divider,
+  List,
 } from 'antd';
 import {
   FileTextOutlined,
@@ -26,20 +33,28 @@ import {
   ExclamationCircleOutlined,
   EyeOutlined,
   GiftOutlined,
+  DollarOutlined,
+  BarChartOutlined,
+  UnorderedListOutlined,
+  PlayCircleOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import type { User, Order, Book, WorkOrder } from '../../shared/types';
+import type { User, Order, Book, WorkOrder, CompensationRecord } from '../../shared/types';
 
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
+const { RangePicker } = DatePicker;
 
 interface Props {
   currentUser: User | null;
   currentOrder: Order | null;
   currentBook: Book | null;
+  currentWorkOrder: WorkOrder | null;
   operator: string;
   onUserSelected: (user: User) => void;
-  onGoToCompensation: (order?: Order, book?: Book) => void;
+  onGoToCompensation: (order?: Order, book?: Book, workOrder?: WorkOrder, source?: CompensationRecord['source']) => void;
+  onWorkOrderSelect: (workOrder: WorkOrder) => void;
 }
 
 const typeMap: Record<string, { text: string; color: string }> = {
@@ -69,14 +84,21 @@ const WorkOrderPanel: React.FC<Props> = ({
   operator,
   onUserSelected,
   onGoToCompensation,
+  onWorkOrderSelect,
 }) => {
+  const [activeTab, setActiveTab] = useState<'list' | 'stats'>('list');
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [filterStatus, setFilterStatus] = useState<string | undefined>();
   const [filterType, setFilterType] = useState<string | undefined>();
+  const [statsDateRange, setStatsDateRange] = useState<[string, string] | undefined>();
+  const [stats, setStats] = useState<any>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
   const [createVisible, setCreateVisible] = useState(false);
   const [detailVisible, setDetailVisible] = useState(false);
   const [selectedWo, setSelectedWo] = useState<WorkOrder | null>(null);
+  const [linkCompensations, setLinkCompensations] = useState<CompensationRecord[]>([]);
   const [createForm] = Form.useForm();
+  const [resolveFeedback, setResolveFeedback] = useState('');
 
   const loadWorkOrders = async () => {
     const filters: { status?: string; type?: string; userId?: string } = {};
@@ -87,9 +109,50 @@ const WorkOrderPanel: React.FC<Props> = ({
     setWorkOrders(data);
   };
 
+  const loadStats = async () => {
+    setStatsLoading(true);
+    try {
+      const filters: any = {};
+      if (statsDateRange && statsDateRange[0]) filters.startTime = statsDateRange[0];
+      if (statsDateRange && statsDateRange[1]) filters.endTime = statsDateRange[1];
+      const data = await window.api.getWorkOrderStats(filters);
+      setStats(data);
+    } catch (e) {
+      message.error('加载统计数据失败');
+    } finally {
+      setStatsLoading(false);
+    }
+  };
+
+  const loadLinkCompensations = async (wo: WorkOrder) => {
+    if (!wo.compensationIds || wo.compensationIds.length === 0) {
+      setLinkCompensations([]);
+      return;
+    }
+    try {
+      const all = await window.api.getAllCompensationRecords({});
+      const linked = all.filter((r: CompensationRecord) => wo.compensationIds?.includes(r.id));
+      setLinkCompensations(linked);
+    } catch (e) {
+      setLinkCompensations([]);
+    }
+  };
+
   useEffect(() => {
     loadWorkOrders();
   }, [filterStatus, filterType, currentUser]);
+
+  useEffect(() => {
+    if (activeTab === 'stats') {
+      loadStats();
+    }
+  }, [activeTab, statsDateRange]);
+
+  useEffect(() => {
+    if (selectedWo) {
+      loadLinkCompensations(selectedWo);
+    }
+  }, [selectedWo, detailVisible]);
 
   const handleCreate = async (values: any) => {
     if (!currentUser) {
@@ -113,8 +176,6 @@ const WorkOrderPanel: React.FC<Props> = ({
     loadWorkOrders();
   };
 
-  const [resolveFeedback, setResolveFeedback] = useState('');
-
   const handleUpdateStatus = async (wo: WorkOrder, status: WorkOrder['status'], feedback?: string) => {
     const updateParams: any = {
       id: wo.id,
@@ -132,6 +193,14 @@ const WorkOrderPanel: React.FC<Props> = ({
     }
   };
 
+  const handleGoToCompensation = (wo: WorkOrder) => {
+    onWorkOrderSelect(wo);
+    setDetailVisible(false);
+    const order = wo.orderId ? { id: wo.orderId, bookId: wo.bookId, bookTitle: wo.bookTitle, chapterId: wo.chapterNo, chapterNo: wo.chapterNo, chapterTitle: wo.chapterTitle, payStatus: 'success' as const } as Order : undefined;
+    const book = wo.bookId ? { id: wo.bookId, title: wo.bookTitle } as Book : undefined;
+    onGoToCompensation(order, book, wo, 'workorder_page');
+  };
+
   const copyToClipboard = (text: string) => {
     if (!text || !text.trim()) {
       message.warning('话术内容为空，无法复制');
@@ -141,6 +210,12 @@ const WorkOrderPanel: React.FC<Props> = ({
       () => message.success('话术已复制'),
       () => message.error('复制失败')
     );
+  };
+
+  const handleStatsClick = (key: string, value: string) => {
+    if (key === 'type') setFilterType(value);
+    if (key === 'status') setFilterStatus(value);
+    setActiveTab('list');
   };
 
   const columns: ColumnsType<WorkOrder> = [
@@ -222,7 +297,7 @@ const WorkOrderPanel: React.FC<Props> = ({
     {
       title: '操作',
       key: 'action',
-      width: 160,
+      width: 210,
       fixed: 'right',
       render: (_, record) => (
         <Space size="small">
@@ -244,55 +319,253 @@ const WorkOrderPanel: React.FC<Props> = ({
     },
   ];
 
+  const compensationTypeMap: Record<string, { text: string; color: string }> = {
+    chapter_reissue: { text: '补发章节', color: 'blue' },
+    coin_refund: { text: '退回书币', color: 'green' },
+    dispute: { text: '争议登记', color: 'orange' },
+  };
+
   return (
     <div>
       <div className="page-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <div className="page-title" style={{ marginBottom: 0 }}>售后工单面板</div>
-          <Space>
-            <Select
-              placeholder="问题类型"
-              allowClear
-              style={{ width: 150 }}
-              value={filterType}
-              onChange={setFilterType}
-              options={Object.entries(typeMap).map(([k, v]) => ({ value: k, label: v.text }))}
-            />
-            <Select
-              placeholder="状态"
-              allowClear
-              style={{ width: 120 }}
-              value={filterStatus}
-              onChange={setFilterStatus}
-              options={Object.entries(statusMap).map(([k, v]) => ({ value: k, label: v.text }))}
-            />
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateVisible(true)}>
-              新建工单
-            </Button>
-          </Space>
-        </div>
+        <Tabs
+          activeKey={activeTab}
+          onChange={(k) => setActiveTab(k as 'list' | 'stats')}
+          items={[
+            {
+              key: 'list',
+              label: <span><UnorderedListOutlined /> 工单列表</span>,
+              children: (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                    <div className="page-title" style={{ marginBottom: 0 }}>售后工单列表</div>
+                    <Space>
+                      <Select
+                        placeholder="问题类型"
+                        allowClear
+                        style={{ width: 150 }}
+                        value={filterType}
+                        onChange={setFilterType}
+                        options={Object.entries(typeMap).map(([k, v]) => ({ value: k, label: v.text }))}
+                      />
+                      <Select
+                        placeholder="状态"
+                        allowClear
+                        style={{ width: 120 }}
+                        value={filterStatus}
+                        onChange={setFilterStatus}
+                        options={Object.entries(statusMap).map(([k, v]) => ({ value: k, label: v.text }))}
+                      />
+                      <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateVisible(true)}>
+                        新建工单
+                      </Button>
+                    </Space>
+                  </div>
 
-        {currentUser && (
-          <Alert
-            style={{ marginBottom: 16 }}
-            type="info"
-            showIcon
-            message={`当前已筛选用户「${currentUser.nickname}」的工单，清除筛选可查看全部`}
-          />
-        )}
+                  {currentUser && (
+                    <Alert
+                      style={{ marginBottom: 16 }}
+                      type="info"
+                      showIcon
+                      message={`当前已筛选用户「${currentUser.nickname}」的工单，清除筛选可查看全部`}
+                    />
+                  )}
 
-        {workOrders.length > 0 ? (
-          <Table
-            columns={columns}
-            dataSource={workOrders}
-            rowKey="id"
-            size="middle"
-            pagination={{ pageSize: 8 }}
-            scroll={{ x: 1300 }}
-          />
-        ) : (
-          <Empty description="暂无工单记录" />
-        )}
+                  {workOrders.length > 0 ? (
+                    <Table
+                      columns={columns}
+                      dataSource={workOrders}
+                      rowKey="id"
+                      size="middle"
+                      pagination={{ pageSize: 8 }}
+                      scroll={{ x: 1300 }}
+                    />
+                  ) : (
+                    <Empty description="暂无工单记录" />
+                  )}
+                </>
+              ),
+            },
+            {
+              key: 'stats',
+              label: <span><BarChartOutlined /> 复盘视图</span>,
+              children: (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+                    <div className="page-title" style={{ marginBottom: 0 }}>工单复盘统计</div>
+                    <Space>
+                      <RangePicker
+                        onChange={(_, dateStrings) => {
+                          if (dateStrings && dateStrings[0] && dateStrings[1]) {
+                            setStatsDateRange([dateStrings[0], dateStrings[1]]);
+                          } else {
+                            setStatsDateRange(undefined);
+                          }
+                        }}
+                      />
+                      <Button icon={<ReloadOutlined />} onClick={loadStats} loading={statsLoading}>
+                        刷新
+                      </Button>
+                    </Space>
+                  </div>
+
+                  {stats ? (
+                    <>
+                      <Row gutter={16} style={{ marginBottom: 20 }}>
+                        <Col span={8}>
+                          <Card>
+                            <Statistic
+                              title="工单总数"
+                              value={stats.totalCount}
+                              prefix={<FileTextOutlined />}
+                              valueStyle={{ color: '#1677ff' }}
+                            />
+                          </Card>
+                        </Col>
+                        <Col span={8}>
+                          <Card>
+                            <Statistic
+                              title="平均处理耗时"
+                              value={stats.avgDuration}
+                              prefix={<ClockCircleOutlined />}
+                              valueStyle={{ color: '#52c41a' }}
+                            />
+                          </Card>
+                        </Col>
+                        <Col span={8}>
+                          <Card>
+                            <Statistic
+                              title="待处理数"
+                              value={stats.byStatus?.find((s: any) => s.statusKey === 'pending')?.count || 0}
+                              prefix={<ExclamationCircleOutlined />}
+                              valueStyle={{ color: '#faad14' }}
+                            />
+                          </Card>
+                        </Col>
+                      </Row>
+
+                      <Row gutter={16}>
+                        <Col span={12}>
+                          <Card title="按问题类型统计" size="small">
+                            {stats.byType?.length > 0 ? (
+                              <List
+                                dataSource={stats.byType}
+                                renderItem={(item: any) => (
+                                  <List.Item
+                                    actions={[
+                                      <Button
+                                        size="small"
+                                        type="link"
+                                        onClick={() => handleStatsClick('type', item.typeKey)}
+                                      >
+                                        查看明细
+                                      </Button>
+                                    ]}
+                                  >
+                                    <List.Item.Meta
+                                      avatar={<Badge color={typeMap[item.typeKey]?.color || 'default'} />}
+                                      title={item.type}
+                                      description={<Text strong style={{ fontSize: 16 }}>{item.count} 笔</Text>}
+                                    />
+                                  </List.Item>
+                                )}
+                              />
+                            ) : (
+                              <Empty description="暂无数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                            )}
+                          </Card>
+                        </Col>
+
+                        <Col span={12}>
+                          <Card title="按状态统计" size="small">
+                            {stats.byStatus?.length > 0 ? (
+                              <List
+                                dataSource={stats.byStatus}
+                                renderItem={(item: any) => (
+                                  <List.Item
+                                    actions={[
+                                      <Button
+                                        size="small"
+                                        type="link"
+                                        onClick={() => handleStatsClick('status', item.statusKey)}
+                                      >
+                                        查看明细
+                                      </Button>
+                                    ]}
+                                  >
+                                    <List.Item.Meta
+                                      avatar={statusMap[item.statusKey]?.icon}
+                                      title={
+                                        <Tag color={statusMap[item.statusKey]?.color}>
+                                          {item.status}
+                                        </Tag>
+                                      }
+                                      description={<Text strong style={{ fontSize: 16 }}>{item.count} 笔</Text>}
+                                    />
+                                  </List.Item>
+                                )}
+                              />
+                            ) : (
+                              <Empty description="暂无数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                            )}
+                          </Card>
+                        </Col>
+                      </Row>
+
+                      <Divider />
+
+                      <Card title="按处理人统计" size="small" style={{ marginTop: 16 }}>
+                        {stats.byHandler?.length > 0 ? (
+                          <Table
+                            rowKey="handler"
+                            size="small"
+                            pagination={false}
+                            dataSource={stats.byHandler}
+                            columns={[
+                              {
+                                title: '处理人',
+                                dataIndex: 'handler',
+                                key: 'handler',
+                                width: 200,
+                                render: (v) => (
+                                  <Space>
+                                    <UserOutlined />
+                                    {v}
+                                  </Space>
+                                ),
+                              },
+                              {
+                                title: '处理数量',
+                                dataIndex: 'count',
+                                key: 'count',
+                                width: 120,
+                                align: 'center',
+                                render: (v) => <Text strong>{v} 笔</Text>,
+                              },
+                              {
+                                title: '平均耗时',
+                                dataIndex: 'avgDuration',
+                                key: 'avgDuration',
+                                align: 'center',
+                                render: (v) => v || '-',
+                              },
+                            ]}
+                          />
+                        ) : (
+                          <Empty description="暂无数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                        )}
+                      </Card>
+                    </>
+                  ) : (
+                    <div style={{ textAlign: 'center', padding: '60px 0' }}>
+                      <Empty description={statsLoading ? '加载中...' : '暂无统计数据'} />
+                    </div>
+                  )}
+                </>
+              ),
+            },
+          ]}
+        />
       </div>
 
       <Modal
@@ -340,22 +613,33 @@ const WorkOrderPanel: React.FC<Props> = ({
         onCancel={() => { setDetailVisible(false); setResolveFeedback(''); }}
         footer={[
           selectedWo?.status === 'pending' && (
-            <Button key="start" type="primary" onClick={() => { handleUpdateStatus(selectedWo!, 'processing'); setDetailVisible(false); }}>
+            <Button key="start" type="primary" icon={<PlayCircleOutlined />} onClick={() => { handleUpdateStatus(selectedWo!, 'processing'); }}>
               开始处理
             </Button>
           ),
           selectedWo?.status === 'processing' && (
-            <Button key="resolve" type="primary" onClick={() => {
-              handleUpdateStatus(selectedWo!, 'resolved', resolveFeedback || undefined);
-              setDetailVisible(false);
-              setResolveFeedback('');
-            }}>
-              标记解决
-            </Button>
+            <>
+              <Button key="reissue" icon={<GiftOutlined />} onClick={() => handleGoToCompensation(selectedWo!)}>
+                去补发
+              </Button>
+              <Button key="refund" icon={<DollarOutlined />} onClick={() => handleGoToCompensation(selectedWo!)}>
+                去退款
+              </Button>
+              <Button key="dispute" icon={<FileTextOutlined />} onClick={() => handleGoToCompensation(selectedWo!)}>
+                争议登记
+              </Button>
+              <Button key="resolve" type="primary" onClick={() => {
+                handleUpdateStatus(selectedWo!, 'resolved', resolveFeedback || undefined);
+                setDetailVisible(false);
+                setResolveFeedback('');
+              }}>
+                标记解决
+              </Button>
+            </>
           ),
           <Button key="close" onClick={() => { setDetailVisible(false); setResolveFeedback(''); }}>关闭</Button>,
         ].filter(Boolean)}
-        width={640}
+        width={680}
       >
         {selectedWo && (
           <div>
@@ -390,7 +674,51 @@ const WorkOrderPanel: React.FC<Props> = ({
               {selectedWo.updateTime && ` · 更新时间：${selectedWo.updateTime}`}
               {selectedWo.resolveTime && ` · 解决时间：${selectedWo.resolveTime}`}
             </div>
-            <div style={{ marginTop: 12 }}>
+
+            {linkCompensations.length > 0 && (
+              <div style={{ marginTop: 16 }}>
+                <div style={{ marginBottom: 8 }}>
+                  <Text strong>处理链路（{linkCompensations.length} 条）：</Text>
+                </div>
+                <div style={{ padding: '12px', background: '#fafafa', borderRadius: 6 }}>
+                  {linkCompensations.map((c, idx) => (
+                    <div key={c.id} style={{ display: 'flex', gap: 12, padding: '8px 0', borderBottom: idx < linkCompensations.length - 1 ? '1px dashed #e8e8e8' : 'none' }}>
+                      <Tag color={compensationTypeMap[c.type]?.color}>
+                        {compensationTypeMap[c.type]?.text || c.type}
+                      </Tag>
+                      <div style={{ flex: 1 }}>
+                        <div>
+                          <Text code style={{ fontSize: 12 }}>{c.id}</Text>
+                          <Text type="secondary" style={{ marginLeft: 12, fontSize: 12 }}>{c.createTime}</Text>
+                        </div>
+                        <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>
+                          {c.bookTitle && `作品：${c.bookTitle}`}
+                          {c.chapterTitles?.length && ` · 章节：${c.chapterTitles.join('、')}`}
+                          {c.amount && ` · 金额：${c.amount}书币`}
+                        </div>
+                        {c.feedbackTemplate && (
+                          <div style={{ fontSize: 12, color: '#888', marginTop: 4, padding: '4px 8px', background: '#fff', borderRadius: 4 }}>
+                            {c.feedbackTemplate}
+                          </div>
+                        )}
+                      </div>
+                      <Button
+                        size="small"
+                        icon={<CopyOutlined />}
+                        onClick={() => copyToClipboard(c.feedbackTemplate)}
+                        disabled={!c.feedbackTemplate}
+                      >
+                        复制话术
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <Divider />
+
+            <div style={{ marginTop: 4 }}>
               <Text strong>给读者的话术：</Text>
             </div>
             {selectedWo.feedbackTemplate ? (

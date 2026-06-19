@@ -25,6 +25,8 @@ export interface Api {
     chapterIds: string[];
     operator: string;
     orderId?: string;
+    source?: CompensationRecord['source'];
+    workOrderId?: string;
   }) => Promise<{ success: boolean; record: CompensationRecord; message: string }>;
   refundCoins: (params: {
     userId: string;
@@ -32,12 +34,16 @@ export interface Api {
     orderId?: string;
     operator: string;
     remark: string;
+    source?: CompensationRecord['source'];
+    workOrderId?: string;
   }) => Promise<{ success: boolean; record: CompensationRecord; message: string }>;
   registerDispute: (params: {
     userId: string;
     orderId?: string;
     remark: string;
     operator: string;
+    source?: CompensationRecord['source'];
+    workOrderId?: string;
   }) => Promise<{ success: boolean; record: CompensationRecord; message: string }>;
   getCompensationHistory: (userId: string) => Promise<CompensationRecord[]>;
   getAllCompensationRecords: (filters?: {
@@ -70,6 +76,13 @@ export interface Api {
     feedbackTemplate?: string;
     compensationIds?: string[];
   }) => Promise<WorkOrder | null>;
+  getWorkOrderStats: (filters?: { startTime?: string; endTime?: string }) => Promise<{
+    byType: { type: string; typeKey: string; count: number }[];
+    byStatus: { status: string; statusKey: string; count: number }[];
+    byHandler: { handler: string; count: number; avgDuration: string }[];
+    totalCount: number;
+    avgDuration: string;
+  }>;
 }
 
 const api: Api = {
@@ -89,6 +102,7 @@ const api: Api = {
   createWorkOrder: (params) => ipcRenderer.invoke('create-work-order', params),
   getWorkOrders: (filters) => ipcRenderer.invoke('get-work-orders', filters),
   updateWorkOrder: (params) => ipcRenderer.invoke('update-work-order', params),
+  getWorkOrderStats: (filters) => ipcRenderer.invoke('get-work-order-stats', filters),
 };
 
 contextBridge.exposeInMainWorld('api', api);

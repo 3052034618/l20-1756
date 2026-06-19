@@ -91,6 +91,8 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         chapterIds: string[];
         operator: string;
         orderId?: string;
+        source?: CompensationRecord['source'];
+        workOrderId?: string;
       }
     ): { success: boolean; record: CompensationRecord; message: string } => {
       const book = mockBooks.find((b) => b.id === params.bookId);
@@ -129,6 +131,8 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         feedbackTemplate: `亲爱的读者，已为您补发《${book?.title || ''}》第 ${chapterNos.join(
           '、'
         )} 章的阅读权限，请您退出账号重新登录或刷新页面后查看。如仍有问题请随时联系我们，感谢您的支持！`,
+        source: params.source,
+        workOrderId: params.workOrderId,
       };
       mockCompensationRecords.push(record);
 
@@ -150,6 +154,8 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         orderId?: string;
         operator: string;
         remark: string;
+        source?: CompensationRecord['source'];
+        workOrderId?: string;
       }
     ): { success: boolean; record: CompensationRecord; message: string } => {
       const user = mockUsers.find((u) => u.id === params.userId);
@@ -178,6 +184,8 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         operator: params.operator,
         createTime: getCurrentTime(),
         feedbackTemplate: `亲爱的读者，已为您退回 ${params.amount} 书币，请您前往个人中心查看余额。如有其他疑问请随时联系我们，祝您阅读愉快！`,
+        source: params.source,
+        workOrderId: params.workOrderId,
       };
       mockCompensationRecords.push(record);
 
@@ -198,6 +206,8 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         orderId?: string;
         remark: string;
         operator: string;
+        source?: CompensationRecord['source'];
+        workOrderId?: string;
       }
     ): { success: boolean; record: CompensationRecord; message: string } => {
       const user = mockUsers.find((u) => u.id === params.userId);
@@ -220,6 +230,8 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         feedbackTemplate: `亲爱的读者，您反馈的问题我们已经详细登记（单号：${generateId(
           'DIS'
         )}），专员会在 24 小时内与您联系核实处理，请您留意消息通知，感谢您的理解与配合！`,
+        source: params.source,
+        workOrderId: params.workOrderId,
       };
       mockCompensationRecords.push(record);
 
@@ -266,21 +278,29 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   );
 
   ipcMain.handle('export-compensation-csv', (_event, records: CompensationRecord[]): string => {
-    const header = '处理单号,关联订单,用户ID,用户昵称,类型,作品,章节,金额(书币),备注,操作员,处理时间,处理结果\n';
+    const header = '处理单号,关联订单,关联工单,用户ID,用户昵称,类型,来源,作品,章节,金额(书币),备注,操作员,处理时间,处理结果\n';
     const typeMap: Record<string, string> = {
       chapter_reissue: '补发章节',
       coin_refund: '退回书币',
       dispute: '争议登记',
     };
+    const sourceMap: Record<string, string> = {
+      order_page: '订单页',
+      permission_page: '权限页',
+      workorder_page: '工单页',
+    };
     const rows = records.map((r) => {
       const chapterInfo = r.chapterTitles?.join('、') || '-';
       const amount = r.amount ?? '-';
+      const source = r.source ? (sourceMap[r.source] || r.source) : '-';
       return [
         r.id,
         r.orderId || '-',
+        r.workOrderId || '-',
         r.userId,
         r.userName || '-',
         typeMap[r.type] || r.type,
+        source,
         r.bookTitle || '-',
         chapterInfo,
         amount,
@@ -393,6 +413,102 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         }
       }
       return wo;
+    }
+  );
+
+  function calcDurationMinutes(start: string, end: string): number {
+    const s = new Date(start.replace(' ', 'T')).getTime();
+    const e = new Date(end.replace(' ', 'T')).getTime();
+    return Math.round((e - s) / 60000);
+  }
+
+  function formatDuration(minutes: number): string {
+    if (minutes < 60) return `${minutes}分钟`;
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    if (hours < 24) return `${hours}小时${mins > 0 ? mins + '分钟' : ''}`;
+    const days = Math.floor(hours / 24);
+    const h = hours % 24;
+    return `${days}天${h > 0 ? h + '小时' : ''}`;
+  }
+
+  ipcMain.handle(
+    'get-work-order-stats',
+    (_event, filters?: { startTime?: string; endTime?: string }): {
+      byType: { type: string; count: number }[];
+      byStatus: { status: string; count: number }[];
+      byHandler: { handler: string; count: number; avgDuration: string }[];
+      totalCount: number;
+      avgDuration: string;
+    } => {
+      let records = [...mockWorkOrders];
+      if (filters?.startTime) {
+        records = records.filter((w) => w.createTime >= filters.startTime!);
+      }
+      if (filters?.endTime) {
+        records = records.filter((w) => w.createTime <= filters.endTime!);
+      }
+
+      const typeMap: Record<string, string> = {
+        cant_read: '我买了但看不了',
+        child_mispurchase: '孩子误购',
+        wrong_price: '章节价格不对',
+        other: '其他问题',
+      };
+      const statusMap: Record<string, string> = {
+        pending: '待处理',
+        processing: '处理中',
+        resolved: '已解决',
+        closed: '已关闭',
+      };
+
+      const byTypeMap = new Map<string, number>();
+      const byStatusMap = new Map<string, number>();
+      const byHandlerMap = new Map<string, { count: number; totalDur: number }>();
+      let totalDur = 0;
+      let resolvedCount = 0;
+
+      records.forEach((w) => {
+        byTypeMap.set(w.type, (byTypeMap.get(w.type) || 0) + 1);
+        byStatusMap.set(w.status, (byStatusMap.get(w.status) || 0) + 1);
+        if (w.handler) {
+          const h = byHandlerMap.get(w.handler) || { count: 0, totalDur: 0 };
+          h.count += 1;
+          if (w.resolveTime) {
+            const dur = calcDurationMinutes(w.createTime, w.resolveTime);
+            h.totalDur += dur;
+            totalDur += dur;
+            resolvedCount += 1;
+          }
+          byHandlerMap.set(w.handler, h);
+        }
+      });
+
+      const byType = Array.from(byTypeMap.entries()).map(([k, v]) => ({
+        type: typeMap[k] || k,
+        typeKey: k,
+        count: v,
+      }));
+      const byStatus = Array.from(byStatusMap.entries()).map(([k, v]) => ({
+        status: statusMap[k] || k,
+        statusKey: k,
+        count: v,
+      }));
+      const byHandler = Array.from(byHandlerMap.entries()).map(([k, v]) => ({
+        handler: k,
+        count: v.count,
+        avgDuration: v.totalDur > 0 && v.count > 0 ? formatDuration(Math.round(v.totalDur / v.count)) : '-',
+      }));
+
+      const avgDuration = resolvedCount > 0 ? formatDuration(Math.round(totalDur / resolvedCount)) : '-';
+
+      return {
+        byType,
+        byStatus,
+        byHandler,
+        totalCount: records.length,
+        avgDuration,
+      };
     }
   );
 }

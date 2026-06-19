@@ -73,6 +73,8 @@ export interface CompensationRecord {
   operator: string;
   createTime: string;
   feedbackTemplate: string;
+  source?: 'order_page' | 'permission_page' | 'workorder_page';
+  workOrderId?: string;
 }
 
 export interface WorkOrder {

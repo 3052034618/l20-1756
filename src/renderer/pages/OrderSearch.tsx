@@ -29,6 +29,7 @@ const { Text } = Typography;
 interface Props {
   onUserSelected: (user: User) => void;
   onOrderClick: (order: Order) => void;
+  onOrderHighlight: (order: Order) => void;
   currentUser: User | null;
   currentOrder: Order | null;
   onGoToCompensation: (order?: Order, book?: Book) => void;
@@ -39,6 +40,7 @@ const ORDER_ID_PATTERN = /^o\d{13,}$/;
 const OrderSearch: React.FC<Props> = ({
   onUserSelected,
   onOrderClick,
+  onOrderHighlight,
   currentUser,
   currentOrder,
   onGoToCompensation,
@@ -68,7 +70,7 @@ const OrderSearch: React.FC<Props> = ({
         if (result) {
           setSearchedUser(result.user);
           onUserSelected(result.user);
-          onOrderClick(result.order);
+          onOrderHighlight(result.order);
           const userOrders = await window.api.getUserOrders(result.user.id);
           setOrders(userOrders);
           setHighlightedOrderId(result.order.id);
@@ -209,7 +211,7 @@ const OrderSearch: React.FC<Props> = ({
             type="link"
             size="small"
             icon={<GiftOutlined />}
-            onClick={() => onGoToCompensation(record)}
+            onClick={() => onGoToCompensation(record, undefined, undefined, 'order_page')}
           >
             去补偿
           </Button>

@@ -14,6 +14,7 @@ import {
   Typography,
   Modal,
   Alert,
+  Dropdown,
   DatePicker,
 } from 'antd';
 import {
@@ -26,9 +27,10 @@ import {
   InfoCircleOutlined,
   DownloadOutlined,
   FilterOutlined,
+  DownOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import type { User, Order, Book, Chapter, CompensationRecord } from '../../shared/types';
+import type { User, Order, Book, Chapter, CompensationRecord, WorkOrder } from '../../shared/types';
 
 const { TextArea } = Input;
 const { Text } = Typography;
@@ -38,14 +40,20 @@ interface Props {
   currentUser: User | null;
   currentOrder: Order | null;
   currentBook: Book | null;
+  currentWorkOrder: WorkOrder | null;
+  source?: CompensationRecord['source'];
   operator: string;
+  onComplete?: (record: CompensationRecord) => void;
 }
 
 const CompensationPage: React.FC<Props> = ({
   currentUser,
   currentOrder,
   currentBook,
+  currentWorkOrder,
+  source,
   operator,
+  onComplete,
 }) => {
   const [books, setBooks] = useState<Book[]>([]);
   const [chapters, setChapters] = useState<Chapter[]>([]);
@@ -136,18 +144,22 @@ const CompensationPage: React.FC<Props> = ({
       return;
     }
     try {
+      const actualSource = currentWorkOrder ? 'workorder_page' : source;
       const res = await window.api.reissueChapter({
         userId: currentUser.id,
         bookId: values.bookId,
         chapterIds: values.chapterIds,
         operator,
         orderId: values.orderId || currentOrder?.id,
+        source: actualSource,
+        workOrderId: currentWorkOrder?.id,
       });
       setLastResult(res);
       setFeedbackText(res.record.feedbackTemplate);
       setFeedbackVisible(true);
       message.success(res.message);
       reissueForm.resetFields(['chapterIds']);
+      if (onComplete) onComplete(res.record);
     } catch (e) {
       message.error('补发失败，请稍后重试');
     }
@@ -160,17 +172,21 @@ const CompensationPage: React.FC<Props> = ({
       return;
     }
     try {
+      const actualSource = currentWorkOrder ? 'workorder_page' : source;
       const res = await window.api.refundCoins({
         userId: currentUser.id,
         amount: values.amount,
         orderId: values.orderId,
         operator,
         remark: values.remark,
+        source: actualSource,
+        workOrderId: currentWorkOrder?.id,
       });
       setLastResult(res);
       setFeedbackText(res.record.feedbackTemplate);
       setFeedbackVisible(true);
       message.success(res.message);
+      if (onComplete) onComplete(res.record);
     } catch (e) {
       message.error('退款失败，请稍后重试');
     }
@@ -183,17 +199,21 @@ const CompensationPage: React.FC<Props> = ({
       return;
     }
     try {
+      const actualSource = currentWorkOrder ? 'workorder_page' : source;
       const res = await window.api.registerDispute({
         userId: currentUser.id,
         orderId: values.orderId,
         remark: values.remark,
         operator,
+        source: actualSource,
+        workOrderId: currentWorkOrder?.id,
       });
       setLastResult(res);
       setFeedbackText(res.record.feedbackTemplate);
       setFeedbackVisible(true);
       message.success(res.message);
       disputeForm.resetFields();
+      if (onComplete) onComplete(res.record);
     } catch (e) {
       message.error('登记失败，请稍后重试');
     }
@@ -206,13 +226,14 @@ const CompensationPage: React.FC<Props> = ({
     );
   };
 
-  const handleExportCsv = async () => {
-    if (!allRecords.length) {
+  const handleExportCsv = async (type?: 'chapter_reissue' | 'coin_refund' | 'dispute') => {
+    const records = type ? allRecords.filter((r) => r.type === type) : allRecords;
+    if (!records.length) {
       message.warning('当前筛选条件下没有记录可导出');
       return;
     }
     try {
-      const csvContent = await window.api.exportCompensationCsv(allRecords);
+      const csvContent = await window.api.exportCompensationCsv(records);
       const BOM = '\uFEFF';
       const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
@@ -220,12 +241,13 @@ const CompensationPage: React.FC<Props> = ({
       a.href = url;
       const now = new Date();
       const pad = (n: number) => n.toString().padStart(2, '0');
-      a.download = `补偿记录_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.csv`;
+      const typeSuffix = type ? `_${typeMap[type].text}` : '';
+      a.download = `补偿记录${typeSuffix}_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      message.success(`已导出 ${allRecords.length} 条记录`);
+      message.success(`已导出 ${records.length} 条记录`);
     } catch (e) {
       message.error('导出失败');
     }
@@ -307,7 +329,95 @@ const CompensationPage: React.FC<Props> = ({
   ];
 
   const exportColumns: ColumnsType<CompensationRecord> = [
-    ...historyColumns,
+    {
+      title: '处理时间',
+      dataIndex: 'createTime',
+      key: 'createTime',
+      width: 170,
+    },
+    {
+      title: '类型',
+      dataIndex: 'type',
+      key: 'type',
+      width: 100,
+      render: (v) => {
+        const m = typeMap[v];
+        return (
+          <Tag color={m.color} icon={m.icon}>
+            {m.text}
+          </Tag>
+        );
+      },
+    },
+    {
+      title: '来源',
+      dataIndex: 'source',
+      key: 'source',
+      width: 80,
+      align: 'center',
+      render: (v) => {
+        const map: Record<string, { text: string; color: string }> = {
+          order_page: { text: '订单页', color: 'blue' },
+          permission_page: { text: '权限页', color: 'cyan' },
+          workorder_page: { text: '工单页', color: 'purple' },
+        };
+        const s = map[v];
+        return s ? <Tag color={s.color}>{s.text}</Tag> : '-';
+      },
+    },
+    {
+      title: '作品',
+      dataIndex: 'bookTitle',
+      key: 'bookTitle',
+      width: 140,
+      ellipsis: true,
+      render: (v) => v || '-',
+    },
+    {
+      title: '章节',
+      dataIndex: 'chapterTitles',
+      key: 'chapterTitles',
+      width: 160,
+      ellipsis: true,
+      render: (v) => v ? v.join('、') : '-',
+    },
+    {
+      title: '详情',
+      dataIndex: 'remark',
+      key: 'remark',
+      ellipsis: true,
+    },
+    {
+      title: '数量/金额',
+      key: 'qty',
+      width: 100,
+      align: 'center',
+      render: (_, r) => {
+        if (r.type === 'chapter_reissue') return `${r.chapterIds?.length || 0} 章`;
+        if (r.type === 'coin_refund') return `${r.amount} 书币`;
+        return '-';
+      },
+    },
+    {
+      title: '关联订单',
+      dataIndex: 'orderId',
+      key: 'orderId',
+      width: 170,
+      render: (v) => (v ? <Text code>{v}</Text> : '-'),
+    },
+    {
+      title: '关联工单',
+      dataIndex: 'workOrderId',
+      key: 'workOrderId',
+      width: 150,
+      render: (v) => (v ? <Text code style={{ color: '#722ed1' }}>{v}</Text> : '-'),
+    },
+    {
+      title: '操作员',
+      dataIndex: 'operator',
+      key: 'operator',
+      width: 100,
+    },
     {
       title: '用户',
       key: 'user',
@@ -622,9 +732,20 @@ const CompensationPage: React.FC<Props> = ({
                         }
                       }}
                     />
-                    <Button icon={<DownloadOutlined />} type="primary" onClick={handleExportCsv}>
-                      导出 CSV
-                    </Button>
+                    <Dropdown
+                      menu={{
+                        items: [
+                          { key: 'all', label: '导出全部', onClick: () => handleExportCsv() },
+                          { key: 'reissue', label: '导出发送章节', onClick: () => handleExportCsv('chapter_reissue') },
+                          { key: 'refund', label: '导出退回书币', onClick: () => handleExportCsv('coin_refund') },
+                          { key: 'dispute', label: '导出争议登记', onClick: () => handleExportCsv('dispute') },
+                        ],
+                      }}
+                    >
+                      <Button icon={<DownloadOutlined />} type="primary">
+                        导出 CSV <DownOutlined />
+                      </Button>
+                    </Dropdown>
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       共 {allRecords.length} 条记录
                     </Text>

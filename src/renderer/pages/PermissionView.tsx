@@ -26,7 +26,7 @@ import {
   SwapOutlined,
   ClockCircleOutlined,
 } from '@ant-design/icons';
-import type { User, Order, Book, Chapter, UnlockRecord, ReadingProgress } from '../../shared/types';
+import type { User, Order, Book, Chapter, UnlockRecord, ReadingProgress, CompensationRecord } from '../../shared/types';
 
 const { Text, Title, Paragraph } = Typography;
 
@@ -43,7 +43,7 @@ interface Props {
   currentOrder: Order | null;
   currentBook: Book | null;
   onBookSelect: (book: Book) => void;
-  onGoToCompensation: (order?: Order, book?: Book) => void;
+  onGoToCompensation: (order?: Order, book?: Book, workOrder?: any, source?: CompensationRecord['source']) => void;
 }
 
 const PermissionView: React.FC<Props> = ({
@@ -194,7 +194,7 @@ const PermissionView: React.FC<Props> = ({
       return;
     }
     if (selectedBook) {
-      onGoToCompensation(currentOrder || undefined, selectedBook);
+      onGoToCompensation(currentOrder || undefined, selectedBook, undefined, 'permission_page');
     }
   };
 

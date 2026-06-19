@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Layout, Menu } from 'antd';
+import { Layout, Menu, message } from 'antd';
 import {
   SearchOutlined,
   BookOutlined,
@@ -11,7 +11,7 @@ import OrderSearch from './pages/OrderSearch';
 import PermissionView from './pages/PermissionView';
 import CompensationPage from './pages/CompensationPage';
 import WorkOrderPanel from './pages/WorkOrderPanel';
-import type { User, Order, Book } from '../shared/types';
+import type { User, Order, Book, WorkOrder, CompensationRecord } from '../shared/types';
 
 const { Header, Sider, Content } = Layout;
 
@@ -22,6 +22,8 @@ const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
   const [currentBook, setCurrentBook] = useState<Book | null>(null);
+  const [currentWorkOrder, setCurrentWorkOrder] = useState<WorkOrder | null>(null);
+  const [compensationSource, setCompensationSource] = useState<CompensationRecord['source']>();
   const [operator] = useState('客服小王');
 
   const handleUserSelected = (user: User) => {
@@ -33,14 +35,39 @@ const App: React.FC = () => {
     setCurrentPage('permission');
   };
 
+  const handleOrderHighlight = (order: Order) => {
+    setCurrentOrder(order);
+  };
+
   const handleBookSelect = (book: Book) => {
     setCurrentBook(book);
   };
 
-  const handleGoToCompensation = (order?: Order, book?: Book) => {
+  const handleGoToCompensation = (order?: Order, book?: Book, workOrder?: WorkOrder, source?: CompensationRecord['source']) => {
     if (order) setCurrentOrder(order);
     if (book) setCurrentBook(book);
+    if (workOrder) setCurrentWorkOrder(workOrder);
+    if (source) setCompensationSource(source);
     setCurrentPage('compensation');
+  };
+
+  const handleWorkOrderSelect = (workOrder: WorkOrder) => {
+    setCurrentWorkOrder(workOrder);
+  };
+
+  const handleCompensationComplete = async (record: CompensationRecord) => {
+    if (currentWorkOrder && record.id) {
+      const compensationIds = currentWorkOrder.compensationIds || [];
+      if (!compensationIds.includes(record.id)) {
+        compensationIds.push(record.id);
+      }
+      await window.api.updateWorkOrder({
+        id: currentWorkOrder.id,
+        compensationIds,
+      });
+      message.success('处理单号已关联至工单');
+    }
+    setCurrentWorkOrder(null);
   };
 
   const renderPage = () => {
@@ -50,6 +77,7 @@ const App: React.FC = () => {
           <OrderSearch
             onUserSelected={handleUserSelected}
             onOrderClick={handleOrderClick}
+            onOrderHighlight={handleOrderHighlight}
             currentUser={currentUser}
             currentOrder={currentOrder}
             onGoToCompensation={handleGoToCompensation}
@@ -71,7 +99,10 @@ const App: React.FC = () => {
             currentUser={currentUser}
             currentOrder={currentOrder}
             currentBook={currentBook}
+            currentWorkOrder={currentWorkOrder}
+            source={compensationSource}
             operator={operator}
+            onComplete={handleCompensationComplete}
           />
         );
       case 'workorders':
@@ -80,9 +111,11 @@ const App: React.FC = () => {
             currentUser={currentUser}
             currentOrder={currentOrder}
             currentBook={currentBook}
+            currentWorkOrder={currentWorkOrder}
             operator={operator}
             onUserSelected={handleUserSelected}
             onGoToCompensation={handleGoToCompensation}
+            onWorkOrderSelect={handleWorkOrderSelect}
           />
         );
       default:
@@ -155,6 +188,11 @@ const App: React.FC = () => {
             {currentOrder && (
               <span style={{ marginLeft: 16, color: '#fa8c16', fontSize: 12 }}>
                 关联订单：{currentOrder.id}
+              </span>
+            )}
+            {currentWorkOrder && (
+              <span style={{ marginLeft: 16, color: '#722ed1', fontSize: 12 }}>
+                关联工单：{currentWorkOrder.id}
               </span>
             )}
           </div>
